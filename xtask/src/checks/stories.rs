@@ -239,7 +239,7 @@ fn received(account: &Presage<'_>, text: &str, patience: Duration) -> Result<(),
         printed.push_str(&output?);
         if printed
             .lines()
-            .any(|l| l.contains("new story") && l.contains(text))
+            .any(|l| l.contains("posted a story") && l.contains(text))
         {
             return Ok(());
         }

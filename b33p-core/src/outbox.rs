@@ -72,8 +72,6 @@ pub(crate) enum Send {
         timestamp: u64,
         reply: Reply<Vec<ServiceId>>,
     },
-    /// Asks the primary device for the contacts.
-    RequestContacts { reply: Reply<()> },
     SessionReset {
         to: ServiceId,
         timestamp: u64,
@@ -152,7 +150,6 @@ impl Sending {
                     .await;
                 answer(reply, results.map(reached))
             }
-            Send::RequestContacts { reply } => answer(reply, manager.request_contacts().await),
             Send::SessionReset {
                 to,
                 timestamp,
@@ -262,8 +259,6 @@ pub(crate) trait Sends {
         timestamp: u64,
     ) -> Result<Vec<ServiceId>, SendFailure>;
 
-    async fn request_contacts(&self) -> Result<(), SendFailure>;
-
     async fn session_reset(&self, to: ServiceId, timestamp: u64) -> Result<(), SendFailure>;
 
     async fn create_group(
@@ -358,10 +353,6 @@ impl Sends for Outbox {
             reply,
         })
         .await
-    }
-
-    async fn request_contacts(&self) -> Result<(), SendFailure> {
-        ask(self, |reply| Send::RequestContacts { reply }).await
     }
 
     async fn session_reset(&self, to: ServiceId, timestamp: u64) -> Result<(), SendFailure> {

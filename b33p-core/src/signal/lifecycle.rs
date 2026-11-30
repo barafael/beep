@@ -29,7 +29,7 @@ use crate::{
     QrMatrix,
     attachments::{self, cache::Cache},
     local::LocalStore,
-    outbox::{Sending, Sends as _},
+    outbox::Sending,
     transfer,
     vault::{self, KeySource, KeyringKey, NoKeyring},
 };
@@ -948,14 +948,6 @@ async fn run_linked(
     preferences: &Rc<Cell<Preferences>>,
     device_name: &RefCell<String>,
 ) -> Ended {
-    manager.set_settings(presage::manager::Settings {
-        // b33p previews a link itself, and only with the user's `link_previews` on; presage
-        // would otherwise fetch the page of every message's first link.
-        automatic_link_previews: false,
-        // b33p shows stories: without this, the server drops every story sent to it, unread
-        // (Signal-Server `WebSocketConnection`, `X-Signal-Receive-Stories`).
-        receive_stories: true,
-    });
     let storage_read = tables.storage_version().await.unwrap_or(0) > 0;
     let (outbox, queued) = tokio::sync::mpsc::channel(crate::outbox::CAPACITY);
     let sending = tokio::task::spawn_local(Sending::new(manager.clone()).event_loop(queued));
@@ -977,14 +969,10 @@ async fn run_linked(
         outbox,
         session: to_session,
     });
-    if send_conversations(&manager, &ctx).await == 0 {
-        // Phones don't push their contacts to a newly linked device; they have to be asked.
-        // The answer arrives through receiving, as `Received::Contacts`.
-        info!("no contacts yet; requesting them from the primary device");
-        if let Err(error) = ctx.outbox.request_contacts().await {
-            warn!(error = %crate::scrub::chain(&error), "failed to request contacts");
-        }
-    }
+    // Contacts come from the storage service: presage reads them at linking, and when the phone
+    // says it changed; if the storage key came only after linking, the first read with it does
+    // (`follow_storage`).
+    send_conversations(&manager, &ctx).await;
     if !storage_read {
         // Just linked: who is blocked comes with the phone's settings, which take a while (and
         // the storage key to read them with may have been missed). Signal's apps ask for both.

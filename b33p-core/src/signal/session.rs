@@ -279,8 +279,12 @@ impl Session {
 
     async fn on_asked(&mut self, asked: ForSession) {
         match asked {
+            // Contacts come from the storage service now (presage reads them at linking and
+            // when the phone says it changed): new ones, named anew, with avatars to fetch.
             ForSession::Conversations => {
+                self.kept.forget_names();
                 send_conversations(&self.manager, &self.ctx).await;
+                self.avatars.send(self.ctx.threads_now()).ok();
             }
             ForSession::Verifications(verifications) => {
                 take_verifications(&self.manager, &self.ctx, verifications).await;
@@ -294,7 +298,6 @@ impl Session {
         let handling = handle_incoming(
             &self.manager,
             &self.ctx,
-            &self.avatars,
             &mut self.kept,
             &mut self.repairs,
             arrived,

@@ -100,6 +100,12 @@ The release workflow takes a version's notes from here (the section headed with 
   going on by itself, a click to go back or on, holding or Space to pause; past someone's last
   story it goes on to the next with unseen stories.
 
+### Changed
+
+- When your phone has link previews on, a link you send goes with a preview of its page even
+  with b33p's own switch off: presage, which sends for b33p, now follows the account's setting
+  as your phone keeps it. b33p's switch still decides the previews it builds itself.
+
 ### Fixed
 
 - The reaction bar over a message stays while the pointer moves onto it, and is drawn over the

@@ -36,8 +36,14 @@ pub(super) async fn follow_storage(mut manager: Mgr, ctx: Ports) {
                 if known && !ctx.events.sent(Event::StorageRead) {
                     return;
                 }
-                if known {
-                    ctx.storage_read.send_replace(true);
+                // The first read with the storage key: presage's contacts and groups come from the
+                // storage service too, and if the key came only after linking, its read at linking
+                // found nothing.
+                if known && !ctx.storage_read.send_replace(true) {
+                    if let Err(error) = manager.sync_from_storage_service().await {
+                        warn!(error = %crate::scrub::chain(&error), "presage failed to read the storage service");
+                    }
+                    ctx.session.send(ForSession::Conversations).ok();
                 }
                 if known && ctx.preferences.get().sync_to_phone {
                     write_storage(&mut manager, &ctx, &mut unplaced).await;

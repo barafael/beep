@@ -162,7 +162,7 @@ export component SettingsPage inherits Rectangle {
                     }
                     SwitchRow {
                         label: "Link previews";
-                        hint: "Add a preview of the first link to messages you send. b33p fetches the page itself, so the site sees your IP address.";
+                        hint: "Add a preview of the first link to messages you send. b33p fetches the page itself, so the site sees your IP address. While your phone has link previews on, a preview is added even with this off.";
                         checked <=> root.link-previews;
                         toggled => { root.changed-settings(); }
                     }

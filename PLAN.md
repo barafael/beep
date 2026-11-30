@@ -76,7 +76,8 @@ Pull request states as of 2026-11-22:
     the same day (libsignal-service f9690af, presage b7be595); presage's carries the `IS NULL`
     fix for its stale pre-keys, asked upstream in presage issue #510.
   - gferon's #507 starts moving the REST calls (sending, keys, devices) to gRPC; receiving
-    stays on the websocket.
+    stays on the websocket. Merged 2026-11-26, with #510 (the read receipts setting at
+    linking); the branch was rebuilt on them 2026-11-28 (a84a950, libsignal 0.108.2).
   - No pull request yet, to offer: `pr/sender-key-send` (a group message in one request),
     `pr/story-list-send` (the same without a group id, for story lists), `fix/sealed-plaintext`.
   - b33p's own: `pr/custom-servers` (servers of one's own, which the test box needs).
@@ -93,6 +94,12 @@ Pull request states as of 2026-11-22:
     carries what #444, #453, #472, #475, #480 and #484–#487 were, now closed), #503, #504;
     drafts: #489, #490, #491, #492, #493. #448, #488 and #503 were rebased on 2026-11-22, their
     pins of libsignal-service gone with #473, #492 and #503 landed.
+  - Rebuilt 2026-11-29 on upstream 529da9b (bf972a3): #477 and #483 merged, and Schmiddiii's
+    #512, the `IS NULL` fix of issue #510. #478 and #489 closed, superseded by #514 and #517:
+    settings come from the primary (at linking, in a configuration sync, from the storage
+    service), and presage's automatic link previews follow the account's setting, not b33p's
+    own switch, which now governs only the previews b33p builds itself. #488 closed. Contacts
+    come from the storage service only (#518): no more contacts request after linking.
   - Merged or settled upstream: #442, #446, #454, #460 merged; #443 closed, replaced by
     upstream's #502; #445 closed, fixed by libsignal-service-rs #474; #464 closed, parked by
     gferon until sending moves to gRPC.
@@ -148,7 +155,7 @@ dropped: users' databases record every migration they ran, and sqlx refuses one 
 changed or went missing. A new one may sort before migrations already run (upstream's pre-key
 migrations of October did, in the 2026-11-22 rebuild): sqlx runs every one not yet recorded.
 `presage_migrations_only_ever_grow` checks them against `b33p-core/tests/presage-migrations.txt`
-(9 at 0.2.0, 19 now). b33p's own tables carry a version (`SCHEMA_VERSION` in `local.rs`), raised
+(9 at 0.2.0, 23 now). b33p's own tables carry a version (`SCHEMA_VERSION` in `local.rs`), raised
 only for a change older builds would misread.
 
 ## 3. M4: close the gaps

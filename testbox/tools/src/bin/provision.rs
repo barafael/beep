@@ -367,7 +367,13 @@ struct GroupsZkConfig {
 #[derive(Serialize)]
 struct ServersFile {
     service_url: String,
+    /// Signal-Server's omnibus port, as Android's chat has it: libsignal-service makes its account,
+    /// key, device, linking and upload form requests as gRPC (whisperfish/libsignal-service-rs#507).
+    grpc_url: String,
     storage_url: String,
+    certificate_authorities: Vec<String>,
+    /// The same, as the older libsignal-service of the family's clients reads it
+    /// (testbox/family/lss-custom-servers.patch); each side ignores the other's.
     certificate_authority: String,
     unidentified_sender_trust_roots: Vec<String>,
     zkgroup_server_public_params: String,
@@ -508,7 +514,9 @@ fn write_keys() -> Result<(), KeysError> {
     let libsignal_service_url = keys::localhost(keys::LIBSIGNAL_SERVICE_PORT);
     let servers = ServersFile {
         service_url: libsignal_service_url.clone(),
+        grpc_url: keys::localhost(keys::OMNIBUS_PORT),
         storage_url: keys::localhost(keys::STORAGE_PORT),
+        certificate_authorities: vec![ca_pem.clone()],
         certificate_authority: ca_pem.clone(),
         unidentified_sender_trust_roots: vec![trust_root_public.clone()],
         zkgroup_server_public_params: zkgroup_public.clone(),

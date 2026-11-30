@@ -77,7 +77,9 @@ enum Kind {
     JoinByLink,
     Story,
     Restart,
-    /// A link sent with link previews off (b33p's default): nothing may look it up.
+    /// A link sent with b33p's link previews off (its default): it shows without a preview on
+    /// every member. presage may try one as the account's synced setting says (presage-cli's
+    /// primaries leave it on); without egress the try fails, and the message goes without.
     LinkWithoutPreview,
     /// A reply to one's own message, the message edited after, and a restart: the quote stays
     /// what it quoted.
@@ -537,9 +539,6 @@ enum TourError {
         ts: u64,
         delivery: Delivery,
     },
-    /// presage tried to build a preview for a link sent with link previews off.
-    #[error("b33p {k} logged {tries} tries at a preview, with link previews off")]
-    PreviewTried { k: usize, tries: usize },
     #[error("b33p {by} shows the safety number {by_number}, b33p {other} {other_number}")]
     SafetyNumbers {
         by: usize,
@@ -1784,23 +1783,12 @@ impl<'run, 'pod> Tour<'run, 'pod> {
                 self.restart(by)
             }
             Step::LinkWithoutPreview { by, thread, text } => {
-                // presage's line for a preview it tried to build (presage
-                // `fetch_link_previews`); without egress every try fails, and says so.
-                const TRIED: &str = "failed to build link preview";
-                let service = Service::B33p(self.b33ps[by].n);
-                let tries = |tour: &Self| -> Result<usize, Failure> {
-                    Ok(tour.containers.log(service)?.matches(TRIED).count())
-                };
-                let before = tries(self)?;
+                // Converged: every member shows it, and without a preview.
                 self.open(by, thread)?;
                 let started = Instant::now();
                 let ts = self.send(by, &text)?;
                 self.add(thread, by, ts, &text);
-                self.converge_timed(thread, by, started)?;
-                match tries(self)?.saturating_sub(before) {
-                    0 => Ok(()),
-                    tries => Err(TourError::PreviewTried { k: by, tries }.into()),
-                }
+                self.converge_timed(thread, by, started)
             }
         }
     }

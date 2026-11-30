@@ -2,15 +2,17 @@
 # one): built in a toolchain stage, kept on Debian with what they link against. The
 # build context is the repository, for the sticker tool's sources.
 FROM docker.io/library/rust:1-trixie@sha256:e259494b14672950a909b4c54527e19d29cae6ebf980672114c8bb85e5594e4a AS build
+# libprotobuf-dev: protobuf's own types (google/protobuf/*.proto), which libsignal's gRPC
+# types import.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        clang cmake git pkg-config protobuf-compiler \
+        clang cmake git libprotobuf-dev pkg-config protobuf-compiler \
     && rm -rf /var/lib/apt/lists/*
 
 # presage at the revision b33p pins (Cargo.toml). presage itself pins upstream libsignal-service,
 # which has no servers of one's own (`SignalServers::Custom`); b33p's Cargo.toml patches it to
 # its fork, and so does this build, through `--config` for this build only.
-ARG PRESAGE_REV=b7be595361b91b53b02278e42943ec5b65b69eaa
-ARG LIBSIGNAL_SERVICE_REV=f9690af3ec7421574ae6b70f18bb3c9e01db8fd7
+ARG PRESAGE_REV=bf972a3262bcb20de524c5ea17729d0f3c53c5bb
+ARG LIBSIGNAL_SERVICE_REV=a84a950dae1296cc7d3433181648d5dd4f739a4f
 # b33p's SQLCipher too (Cargo.toml's libsqlite3-sys): presage's own still tears SQLCipher down at
 # exit, and presage-cli, exiting while a connection was still in use, crashed there.
 ARG RUSQLITE_REV=3475a314b4c98bcc006eb8143de5ef7bfeda8cbb
@@ -22,11 +24,6 @@ RUN git init -q /opt/presage && cd /opt/presage \
 # checks keep it a few seconds (xtask/src/checks/setup.rs `desktop_inbox`).
 COPY testbox/patches/presage-cli-linger.patch /tmp/
 RUN cd /opt/presage && git apply /tmp/presage-cli-linger.patch
-# `sync --receive-stories`: presage-cli asks for stories (presage's `receive_stories`, off by
-# default), which the server otherwise drops for it, and prints each; the stories phase has a
-# presage-cli member among the people a story to My Story goes to.
-COPY testbox/patches/presage-cli-stories.patch /tmp/
-RUN cd /opt/presage && git apply /tmp/presage-cli-stories.patch
 
 # Its lock as that patch has it (testbox/presage/presage-cli.lock: presage's own, updated only for
 # the patch, `cargo metadata` with the same `--config`), so the build is `--locked` too.

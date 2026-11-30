@@ -33,10 +33,10 @@ use crate::{
 
 use super::{
     Ctx, Mgr,
-    avatars::{AvatarRequests, send_group_avatar},
+    avatars::send_group_avatar,
     conversations::{
         Names, accepted, conversation_id, e164_of, ensure_conversation, is_blocked, own_id,
-        send_conversations, sender_name, thread_of, wrote_to,
+        sender_name, thread_of, wrote_to,
     },
     groups::{
         accept_from_trusted, forget_membership, is_announcement, is_member, lets_us_in,
@@ -259,7 +259,6 @@ async fn watch_wakeups(_: Rc<tokio::sync::Notify>) {}
 pub(super) async fn handle_incoming(
     manager: &Mgr,
     ctx: &Ctx,
-    avatars: &AvatarRequests,
     kept: &mut Kept,
     repairs: &mut Repairs,
     incoming: Incoming,
@@ -283,7 +282,7 @@ pub(super) async fn handle_incoming(
         }
         Incoming::Reconnecting => ctx.events.sent(Event::Reconnecting),
         Incoming::Received { received, done } => {
-            let handled = handle_received(manager, ctx, avatars, kept, repairs, received).await;
+            let handled = handle_received(manager, ctx, kept, repairs, received).await;
             drop(done);
             handled
         }
@@ -296,7 +295,6 @@ pub(super) async fn handle_incoming(
 async fn handle_received(
     manager: &Mgr,
     ctx: &Ctx,
-    avatars: &AvatarRequests,
     kept: &mut Kept,
     repairs: &mut Repairs,
     received: Received,
@@ -319,13 +317,6 @@ async fn handle_received(
             master_key,
             changes,
         } => super::groups::on_missed_changes(manager, ctx, names, master_key, changes).await,
-        Received::Contacts { .. } => {
-            names.clear();
-            send_conversations(manager, ctx).await;
-            // A newly linked device first learns its contacts here.
-            avatars.send(ctx.threads_now()).ok();
-            true
-        }
         Received::DecryptionError {
             sender,
             sender_device,
@@ -1430,6 +1421,13 @@ pub(super) struct Kept {
     names: Names,
     receipts: Receipts,
     decrypted: Decrypted,
+}
+
+impl Kept {
+    /// Forgets the names looked up so far, for contacts that came or were renamed.
+    pub(super) fn forget_names(&mut self) {
+        self.names.clear();
+    }
 }
 
 /// An envelope, as a retry receipt names it: by sender, device and the envelope's timestamp.
