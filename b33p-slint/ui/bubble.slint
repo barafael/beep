@@ -833,13 +833,17 @@ export component Bubble inherits Rectangle {
 
     // The text on one line, to tell whether the meta fits beside it: only for a short one,
     // which a line may hold (shaping a long one for nothing would cost every row).
+    // Neither probe may count towards the row's width (`visible` doesn't keep it from that):
+    // the list is as wide as its widest row, and would scroll sideways into empty space.
     text-probe := Text {
         text: item.text.character-count < 120 ? item.text : "";
+        min-width: 0px;
         visible: false;
         accessible-role: none;
     }
     meta-probe := Meta {
         item: item;
+        min-width: 0px;
         visible: false;
     }
     // The meta goes on the text's line, at its end, if the text is one line with room for it;

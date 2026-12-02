@@ -1598,6 +1598,59 @@ fn the_error_offers_to_try_again_when_that_may_work() {
     assert!(retried.get());
 }
 
+/// Each accent offered in Settings is the one of `Accent::ALL` at its place, named alike, and
+/// picking it colours the window and is reported; Rust setting it back is shown too.
+#[test]
+fn the_accent_colour_is_picked_from_swatches() {
+    use b33p_core::settings::Accent;
+    use i_slint_backend_testing::AccessibleRole;
+
+    let (window, _) = window_with_messages(1);
+    window
+        .window()
+        .set_size(slint::LogicalSize::new(800., 4000.));
+    let prefs = window.global::<Prefs>();
+    prefs.set_settings_open(true);
+    settle(&window);
+    let system = window.get_accent();
+    let changes = Rc::new(Cell::new(0));
+    prefs.on_settings_changed({
+        let changes = changes.clone();
+        move || changes.set(changes.get() + 1)
+    });
+    let mut colours = vec![system];
+    for (index, accent) in Accent::ALL.iter().enumerate() {
+        let name = format!("{accent:?}");
+        let swatch = control(&window, &name, AccessibleRole::RadioButton)
+            .unwrap_or_else(|| panic!("a swatch for {name}"));
+        swatch.invoke_accessible_default_action();
+        settle(&window);
+        assert_eq!(prefs.get_accent(), index as i32, "{name}");
+        assert_eq!(swatch.accessible_checked(), Some(true), "{name}");
+        colours.push(window.get_accent());
+    }
+    assert_eq!(changes.get(), Accent::ALL.len());
+    assert_eq!(colours[1], system, "System is the style's");
+    let mut chosen = colours[2..].to_vec();
+    chosen.dedup();
+    assert_eq!(chosen.len(), Accent::ALL.len() - 1, "each its own colour");
+    assert_eq!(
+        window.get_accent(),
+        slint::Color::from_rgb_u8(0x6f, 0x83, 0x96),
+        "slate, the last"
+    );
+
+    prefs.set_accent(0);
+    settle(&window);
+    assert_eq!(window.get_accent(), system);
+    let checked = |name| {
+        control(&window, name, AccessibleRole::RadioButton)
+            .and_then(|swatch| swatch.accessible_checked())
+    };
+    assert_eq!(checked("System"), Some(true));
+    assert_eq!(checked("Slate"), Some(false));
+}
+
 /// Settings lead to the issue tracker.
 #[test]
 fn settings_say_where_to_report_a_problem() {
@@ -2138,4 +2191,43 @@ fn the_sideways_scroll_bar_leaves_the_newest_message_clear() {
         "the newest message ends {}px above the list's bottom edge",
         gap_below_newest()
     );
+}
+
+/// A message of one line, long or short, leaves the list as wide as the chat. (Its text is
+/// also measured on one line, out of sight, to see whether the time fits beside it; that
+/// measure once counted towards the row's width, and the list scrolled sideways into empty
+/// space.) The list being wider shows in the room kept under the newest message for the
+/// scroll bar; see `the_sideways_scroll_bar_leaves_the_newest_message_clear`.
+#[test]
+fn a_message_of_one_line_doesnt_widen_the_list() {
+    let (window, messages) = window_with_messages(30);
+    let room_below_newest = || {
+        let list = ElementHandle::find_by_element_id(&window, "AppWindow::message-list")
+            .next()
+            .expect("a chat is open");
+        let bottom = list.absolute_position().y + list.size().height;
+        let newest = ElementHandle::find_by_element_id(&window, "Bubble::bubble")
+            .map(|bubble| bubble.absolute_position().y + bubble.size().height)
+            .fold(f32::MIN, f32::max);
+        bottom - newest
+    };
+    // Up to the longest that is measured so (119 characters).
+    let sentence =
+        "An ordinary message, sent to see what the list does with it, as long as it gets. ";
+    for length in [20, 60, 90, 119] {
+        let text: String = sentence.chars().cycle().take(length).collect();
+        messages.set_row_data(
+            29,
+            MessageItem {
+                outgoing: true,
+                delivery: DeliveryState::Read,
+                ..message(&text)
+            },
+        );
+        settle(&window);
+        assert!(
+            room_below_newest() < 14.0,
+            "{length} characters make the list scroll sideways"
+        );
+    }
 }
