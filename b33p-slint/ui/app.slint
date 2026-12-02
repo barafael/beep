@@ -642,6 +642,11 @@ export component AppWindow inherits Window {
                                         OpenChat.reply(item.key);
                                         focus-composer-timer.running = true;
                                     }
+                                    // The sideways scroll bar, when a row is too wide for the list, is
+                                    // drawn over the list's bottom edge: the newest message stays above it.
+                                    // (As tall as the widest of the styles' bars, Cupertino's hovered.)
+                                    room-below: index == OpenChat.messages.length - 1
+                                        && message-list.content-width > message-list.visible-width ? 20px : 0px;
                                     // Room beside it for the sender's picture and the message's buttons.
                                     max-bubble-width: min(message-list.visible-width * 0.7, message-list.visible-width - 130px);
                                     fetch-attachment(id) => { OpenChat.fetch-attachment(id); }

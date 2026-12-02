@@ -116,13 +116,19 @@ libsqlite3-sys = { version = "0.36.0", git = "https://github.com/barafael/rusqli
 # Branch langis/integration of our libsignal-service fork, built by its integration.sh: upstream
 # main (libsignal 0.108.2) with each of our pull request branches merged in, and those without a
 # pull request yet (servers of one's own, a sealed plaintext carrying only a decryption error, a
-# group send with a sender key in one request, a story list's without a group id). The script
-# lists them; a merge done by hand is kept as branch merge/<topic>. Rebuilt 2026-11-28 on
-# upstream main bd40cb4 (gRPC for the REST calls begun, #507; the read receipts setting at
-# linking, #510); the branch before is tag integration/2026-11-28-f9690af3e.
+# group send with a sender key in one request, a story list's without a group id, the gRPC
+# channel's TLS handshake and calls bounded, a session started only when there is none to
+# encrypt on). The script lists them; a merge done by hand is kept as branch merge/<topic>.
+# Rebuilt 2026-11-28 on upstream main bd40cb4 (gRPC for the REST calls begun, #507; the read
+# receipts setting at linking, #510); 2026-11-30 with fix/grpc-timeouts (a send to a server that
+# took TCP but never answered TLS hung for minutes); 2026-12-02 with
+# fix/session-without-current-state (two sessions started at once deadlocked, and the sender then
+# deleted the session the peer was still writing on). The branches before are tags
+# integration/2026-11-28-f9690af3e, integration/2026-11-30-a84a950da and
+# integration/2026-12-02-e1f316836.
 # Drop this once they have landed and presage takes them up.
 [patch."https://github.com/whisperfish/libsignal-service-rs"]
-libsignal-service = { git = "https://github.com/barafael/libsignal-service-rs", rev = "a84a950dae1296cc7d3433181648d5dd4f739a4f" }
+libsignal-service = { git = "https://github.com/barafael/libsignal-service-rs", rev = "a6e744266250d9c1271f90d87ad7e26933a1b0c0" }
 
 # Debug builds (the testbox's among them) with the crypto optimized: unoptimized, decrypting a
 # large attachment took minutes, and ML-KEM can overflow the stack when

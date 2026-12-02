@@ -79,6 +79,18 @@ fn highlight_markdown(text: &str, found: Range<usize>, color: slint::Color) -> O
     Some(markdown)
 }
 
+/// Plain `text` (a link preview's title, a caption) that can break inside a long word, as a
+/// message's body can: see [`breakable`].
+pub fn breakable_text(text: &str) -> String {
+    let mut run = 0;
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        breakable(c, &mut run, &mut out);
+        out.push(c);
+    }
+    out
+}
+
 /// Escapes `text` for Markdown, so that it all shows as typed.
 fn escape(text: &str, out: &mut String) {
     let mut run = 0;
@@ -577,6 +589,20 @@ mod tests {
         );
         assert_eq!(paragraphs[0].links[0].1, url);
         assert_eq!(shown(&paragraphs), body);
+    }
+
+    #[test]
+    fn plain_text_breaks_in_long_words_only() {
+        let url = "https://example.org/9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd";
+        let text = format!("A title {url}");
+        let breakable = breakable_text(&text);
+        assert!(breakable.starts_with("A title https://"));
+        assert!(
+            breakable
+                .split(['\u{200b}', ' '])
+                .all(|part| part.chars().count() <= 24)
+        );
+        assert_eq!(breakable.replace('\u{200b}', ""), text);
     }
 
     /// The reviewed ways a link could lead somewhere other than it shows.

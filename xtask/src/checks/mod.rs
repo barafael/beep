@@ -227,7 +227,6 @@ pub(crate) fn run(
                 checks,
                 fixture,
                 containers,
-                &sockets,
                 &files,
                 // Any picture will do; this one is in the repository already.
                 &repo.join("docs/screenshots/01-chats.png"),

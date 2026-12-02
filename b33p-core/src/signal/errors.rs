@@ -57,6 +57,19 @@ pub(crate) fn service_kind(error: &ServiceError) -> ErrorKind {
         {
             ErrorKind::Unreachable
         }
+        // Over gRPC (messages are sent there): no connection to the server, or a call that got
+        // no answer. tonic gives a connection that failed `Unavailable`, a call past its
+        // deadline `Cancelled`, a connection that broke under the call `Unknown` or what its
+        // HTTP/2 error maps to. The rest is the server's answer.
+        ServiceError::GrpcTransport(_) => ErrorKind::Unreachable,
+        ServiceError::Grpc(status) => match status.code() {
+            tonic::Code::Unavailable
+            | tonic::Code::DeadlineExceeded
+            | tonic::Code::Cancelled
+            | tonic::Code::Aborted
+            | tonic::Code::Unknown => ErrorKind::Unreachable,
+            _ => ErrorKind::Refused,
+        },
         _ => ErrorKind::Refused,
     }
 }
@@ -150,6 +163,46 @@ mod tests {
         assert_eq!(kind_of(&E::UnknownGroup), ErrorKind::Refused);
         assert_eq!(
             kind_of(&E::MessagePipeInterruptedError),
+            ErrorKind::Unreachable
+        );
+    }
+
+    /// A gRPC call that got no answer may go through later; one the server answered won't.
+    #[test]
+    fn grpc_without_an_answer_may_pass() {
+        let grpc = |code| ServiceError::Grpc(Box::new(tonic::Status::new(code, "")));
+        for code in [
+            tonic::Code::Unavailable,
+            tonic::Code::DeadlineExceeded,
+            tonic::Code::Cancelled,
+            tonic::Code::Aborted,
+            tonic::Code::Unknown,
+        ] {
+            assert_eq!(
+                service_kind(&grpc(code)),
+                ErrorKind::Unreachable,
+                "{code:?}"
+            );
+        }
+        for code in [
+            tonic::Code::InvalidArgument,
+            tonic::Code::FailedPrecondition,
+            tonic::Code::AlreadyExists,
+            tonic::Code::Internal,
+        ] {
+            assert_eq!(service_kind(&grpc(code)), ErrorKind::Refused, "{code:?}");
+        }
+    }
+
+    /// A gRPC connection that can't be made (here, nothing listens) may come later.
+    #[tokio::test]
+    async fn no_grpc_connection_may_pass() {
+        let error = tonic::transport::Endpoint::from_static("http://127.0.0.1:1")
+            .connect()
+            .await
+            .expect_err("nothing listens on port 1");
+        assert_eq!(
+            service_kind(&ServiceError::GrpcTransport(error)),
             ErrorKind::Unreachable
         );
     }

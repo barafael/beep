@@ -1987,3 +1987,155 @@ fn a_click_beside_the_picture_closes_the_viewer() {
     settle(&window);
     assert!(!viewer.get_open());
 }
+
+/// No part of a message makes its row wider than the chat: the list would get a sideways
+/// scroll bar, drawn over the newest message.
+#[test]
+fn no_message_is_wider_than_the_chat() {
+    use crate::generated::{AttachmentItem, ReactionItem};
+    use crate::markdown::breakable_text;
+    // A word longer than any bubble is wide: an address, a hash.
+    let long = "x".repeat(200);
+    let attachment = |item: AttachmentItem| ModelRc::new(VecModel::from(vec![item]));
+    let cases = [
+        ("a long word", message(&long)),
+        (
+            "a long sender's name",
+            MessageItem {
+                show_sender: true,
+                sender: long.clone().into(),
+                ..message("hi")
+            },
+        ),
+        (
+            "a quote's long author",
+            MessageItem {
+                quote_author: long.clone().into(),
+                quote_text: long.clone().into(),
+                ..message("hi")
+            },
+        ),
+        (
+            "a link preview's long title",
+            MessageItem {
+                preview_url: "https://example.org".into(),
+                preview_title: breakable_text(&long).into(),
+                preview_description: long.clone().into(),
+                preview_site: long.clone().into(),
+                ..message("hi")
+            },
+        ),
+        (
+            "a picture's long caption",
+            MessageItem {
+                attachments: attachment(AttachmentItem {
+                    id: "1".into(),
+                    inline: true,
+                    width: 280.0,
+                    height: 200.0,
+                    caption: breakable_text(&long).into(),
+                    ..Default::default()
+                }),
+                ..message("hi")
+            },
+        ),
+        (
+            "a file's long name",
+            MessageItem {
+                attachments: attachment(AttachmentItem {
+                    id: "1".into(),
+                    label: long.clone().into(),
+                    status: long.clone().into(),
+                    can_save: true,
+                    ..Default::default()
+                }),
+                ..message("hi")
+            },
+        ),
+        (
+            "reactions and readers",
+            MessageItem {
+                outgoing: true,
+                delivery: DeliveryState::Read,
+                reactions: ModelRc::new(VecModel::from(
+                    (0..8)
+                        .map(|_| ReactionItem {
+                            emoji: "👍".into(),
+                            count: 12,
+                            mine: false,
+                        })
+                        .collect::<Vec<_>>(),
+                )),
+                readers: ModelRc::new(VecModel::from(
+                    (0..3)
+                        .map(|_| ReaderItem {
+                            name: "N".into(),
+                            initials: "N".into(),
+                            ..Default::default()
+                        })
+                        .collect::<Vec<_>>(),
+                )),
+                more_readers: 5,
+                ..message("hi")
+            },
+        ),
+    ];
+    let (window, messages) = window_with_messages(0);
+    for (case, item) in cases {
+        messages.set_vec(vec![item]);
+        settle(&window);
+        let list = ElementHandle::find_by_element_id(&window, "AppWindow::message-list")
+            .next()
+            .expect("a chat is open");
+        let edge = list.absolute_position().x + list.size().width;
+        let widest = list.visit_descendants(|element| {
+            let right = element.absolute_position().x + element.size().width;
+            if right > edge + 0.5 {
+                std::ops::ControlFlow::Break(right - edge)
+            } else {
+                std::ops::ControlFlow::Continue(())
+            }
+        });
+        assert_eq!(widest, None, "{case} reaches past the chat's edge");
+    }
+}
+
+/// When a row is too wide after all, the list's sideways scroll bar (Fluent's is 14px tall,
+/// drawn over the list's bottom edge) leaves the newest message uncovered.
+#[test]
+fn the_sideways_scroll_bar_leaves_the_newest_message_clear() {
+    let (window, messages) = window_with_messages(30);
+    let list = || {
+        ElementHandle::find_by_element_id(&window, "AppWindow::message-list")
+            .next()
+            .expect("a chat is open")
+    };
+    let gap_below_newest = || {
+        let list = list();
+        let bottom = list.absolute_position().y + list.size().height;
+        let newest = ElementHandle::find_by_element_id(&window, "Bubble::bubble")
+            .map(|bubble| bubble.absolute_position().y + bubble.size().height)
+            .fold(f32::MIN, f32::max);
+        bottom - newest
+    };
+    let without_bar = gap_below_newest();
+    assert!(
+        without_bar < 14.0,
+        "no room is kept while there is no bar: {without_bar}"
+    );
+    // Nothing a sender sends is this wide (see `no_message_is_wider_than_the_chat`): a day
+    // heading is, as a stand-in.
+    messages.set_row_data(
+        29,
+        MessageItem {
+            day: "x".repeat(200).into(),
+            ..message("Message 29")
+        },
+    );
+    settle(&window);
+    assert!(
+        gap_below_newest() >= 14.0,
+        "the newest message ends {}px above the list's bottom edge",
+        gap_below_newest()
+    );
+}

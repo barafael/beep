@@ -5,9 +5,8 @@ use b33p_harness::{Action, AttachmentKind, AttachmentSnapshot, Download, Saved, 
 use super::b33p::{
     b33p_chat, b33p_shows, incoming_index, message_timestamp, outgoing_index, select, type_and_send,
 };
-use super::setup::{LinkedBox, restart_b33p};
+use super::setup::LinkedBox;
 use super::{Checks, Failure, PATIENCE, PATIENCE_MS};
-use crate::Sockets;
 use crate::harness::{Harness, HarnessError};
 use crate::pod::{Pod, Service};
 use crate::process;
@@ -82,7 +81,6 @@ pub(super) fn attachments(
     checks: &mut Checks,
     linked: &mut LinkedBox<'_>,
     containers: &Pod,
-    sockets: &Sockets,
     files: &Path,
     picture: &Path,
 ) -> Result<(), Failure> {
@@ -217,21 +215,21 @@ pub(super) fn attachments(
         })?)
     });
 
-    // CDN0: Desktop uploads the picture with a POST policy (testbox/tools `cdn0`). b33p
-    // fetches profile pictures when it starts and after a contact sync
-    // (b33p-core/src/signal.rs `AvatarFetcher`), not when one changes: it restarts. First of
-    // what reaches b33p from the primary: presage keeps a profile once fetched, avatar or not
-    // (presage `retrieve_profile_by_uuid`, "Is there some way to know if this is outdated?"), and
-    // the primary's first receive answers b33p's request for contacts, which has b33p fetch them.
+    // CDN0: Desktop uploads the picture with a POST policy (testbox/tools `cdn0`). A new picture
+    // keeps the profile key, and presage serves a profile it fetched less than a day ago from its
+    // store (`retrieve_profile_by_uuid`), so neither a restart nor a new message brings it: b33p
+    // asks the server again when the chat's details open (b33p-core `Command::LoadDetails`),
+    // as Signal's apps refresh a profile when its conversation is looked at. b33p may well have
+    // the profile already: it fetches pictures when a new sender is saved as a contact.
     checks.record("a profile picture set on Desktop shows in b33p", || {
         desktop.call(drivers::Desktop::SetProfileAvatar)?;
-        *b33p = restart_b33p(containers, &sockets.b33p)?;
-        Ok(b33p_chat(
-            b33p,
-            conversation,
-            "with the peer's picture",
-            |chat| chat.avatar,
-        )?)
+        select(b33p, conversation)?;
+        b33p.act(Action::OpenDetails)?;
+        let shown = b33p_chat(b33p, conversation, "with the peer's picture", |chat| {
+            chat.avatar
+        });
+        b33p.act(Action::CloseDetails)?;
+        Ok(shown?)
     });
 
     // TESTPLAN.md §2.11: a pack seeded on CDN0, installed on the primary as on a

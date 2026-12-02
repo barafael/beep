@@ -153,6 +153,8 @@ component Meta inherits HorizontalLayout {
 export component Bubble inherits Rectangle {
     in property <MessageItem> item;
     in property <length> max-bubble-width;
+    // Empty space under the row: the list's sideways scroll bar is drawn over its bottom edge.
+    in property <length> room-below;
     // Its row in the list; see `TextSelection`.
     in property <int> index;
     callback fetch-attachment(string);
@@ -355,8 +357,11 @@ export component Bubble inherits Rectangle {
                 }
                 VerticalLayout {
                     spacing: 2px;
+                    // Elided: a long name mustn't make the row wider than the chat, which
+                    // would give the list a sideways scroll bar over the newest message.
                     if item.show-sender: Small {
                         text: item.sender;
+                        overflow: elide;
                         font-weight: 600;
                         color: item.sender-color;
                     }
@@ -406,6 +411,7 @@ export component Bubble inherits Rectangle {
                                         spacing: 1px;
                                         Small {
                                             text: item.quote-author;
+                                            overflow: elide;
                                             font-weight: 600;
                                             color: root.ink;
                                         }
@@ -794,6 +800,7 @@ export component Bubble inherits Rectangle {
                     more(x, y) => { root.show-menu(x, y); }
                 }
             }
+            if root.room-below > 0: Rectangle { height: root.room-below; }
         }
     }
 

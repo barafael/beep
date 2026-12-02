@@ -343,7 +343,12 @@ pub(super) fn message_item(
         can_forward: ChatState::can_forward(m),
         has_info: ChatState::has_info(m),
         preview_url: m.preview.as_ref().map_or("", |p| p.url.as_str()).into(),
-        preview_title: m.preview.as_ref().map_or("", |p| p.title.as_str()).into(),
+        // A long word (a bare address) mustn't make the bubble wider than the chat.
+        preview_title: m
+            .preview
+            .as_ref()
+            .map_or(String::new(), |p| crate::markdown::breakable_text(&p.title))
+            .into(),
         preview_description: m
             .preview
             .as_ref()
@@ -578,7 +583,8 @@ pub(super) fn attachment_item(
             .as_deref()
             .map(|hash| images.blur(hash, w as u32, h as u32))
             .unwrap_or_default(),
-        caption: attachment.caption.as_deref().unwrap_or_default().into(),
+        caption: crate::markdown::breakable_text(attachment.caption.as_deref().unwrap_or_default())
+            .into(),
         video: kind == AttachmentKind::Video,
         audio: matches!(kind, AttachmentKind::Audio | AttachmentKind::VoiceNote),
         gif: attachment.gif,
