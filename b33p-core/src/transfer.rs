@@ -25,14 +25,14 @@ use presage::{Error as PresageError, libsignal_service::push_service::ServiceErr
 use presage::{
     libsignal_service::{configuration::Endpoint, protocol::Aci, push_service::HttpAuthOverride},
     manager::TransferArchive,
-    store::ContentsStore,
 };
+use presage_store_sqlite::SqliteStore;
 use tracing::{info, warn};
 
 use crate::local::LocalStore;
 use crate::{
     ErrorKind, Event, Events, HistoryTransfer,
-    import::{self, ImportError, Importer, Stats},
+    import::{ImportError, Importer, Stats, Writer},
     signal::Mgr,
 };
 
@@ -142,8 +142,7 @@ pub(crate) async fn receive_history(
             }
         }
         let aci = manager.registration_data().service_ids.aci();
-        let mut store = manager.store().clone();
-        let stats = import_archive(key, &aci, &path, &mut store, tables, events).await?;
+        let stats = import_archive(key, &aci, &path, manager.store(), tables, events).await?;
         info!(?stats, "message history imported");
         Ok(Outcome::Imported)
     }
@@ -241,25 +240,24 @@ async fn download(
     Ok(())
 }
 
-/// Decrypts the archive and imports it frame by frame. `FramesReader` checks the HMAC over the
-/// whole file before handing out any frame, so nothing unauthenticated is stored.
-async fn import_archive<S: ContentsStore>(
+/// Decrypts the archive and imports it frame by frame, [`import::BATCH`] messages a
+/// transaction. `FramesReader` checks the HMAC over the whole file before handing out any frame,
+/// so nothing unauthenticated is stored.
+async fn import_archive(
     key: [u8; 32],
     aci: &Aci,
     path: &Path,
-    store: &mut S,
+    store: &SqliteStore,
     tables: &LocalStore,
     events: &Events,
-) -> Result<Stats, TransferError>
-where
-    S::ContentsStoreError: std::error::Error + Send + Sync + 'static,
-{
+) -> Result<Stats, TransferError> {
     let key = message_backup_key(key, aci);
     let frames = FramesReader::new(&key, FileReaderFactory { path })
         .await
         .map_err(TransferError::Decrypt)?;
     let mut reader = VarintDelimitedReader::new(frames);
     let mut importer = Importer::new(*aci, crate::now_millis());
+    let mut writer = Writer::new(store, tables);
     // The first frame is a `BackupInfo` (version and time), which we don't need.
     let mut info_frame = true;
     let mut reported = 0;
@@ -268,9 +266,7 @@ where
             continue;
         }
         for record in importer.frame(&frame).map_err(TransferError::Import)? {
-            import::store(store, tables, record)
-                .await
-                .map_err(TransferError::Import)?;
+            writer.write(record).await.map_err(TransferError::Import)?;
         }
         let messages = importer.stats().messages;
         if messages >= reported + 500 {
@@ -281,10 +277,9 @@ where
         }
     }
     for record in importer.finish() {
-        import::store(store, tables, record)
-            .await
-            .map_err(TransferError::Import)?;
+        writer.write(record).await.map_err(TransferError::Import)?;
     }
+    writer.finish().await.map_err(TransferError::Import)?;
     // Drain any trailing bytes so the HMAC covers everything, then check it once more.
     let mut rest = reader.into_inner();
     let mut sink = Vec::new();
@@ -376,12 +371,12 @@ mod tests {
     fn imports_a_legacy_archive() {
         let scratch = Scratch::new("import");
         let stats = block_on(async {
-            let mut store = scratch.store().await;
+            let store = scratch.store().await;
             import_archive(
                 fixture_key(),
                 &fixture_aci(),
                 &scratch.archive(),
-                &mut store,
+                &store,
                 &scratch.tables().await,
                 &events(),
             )
@@ -401,12 +396,12 @@ mod tests {
     fn rejects_the_wrong_account() {
         let scratch = Scratch::new("wrong-account");
         let result = block_on(async {
-            let mut store = scratch.store().await;
+            let store = scratch.store().await;
             import_archive(
                 fixture_key(),
                 &Aci::from_uuid_bytes([0x22; 16]),
                 &scratch.archive(),
-                &mut store,
+                &store,
                 &scratch.tables().await,
                 &events(),
             )

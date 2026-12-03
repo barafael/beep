@@ -26,8 +26,9 @@ use presage::{
         data_message::{Quote, Reaction as DataReaction, Sticker as DataSticker},
         sync_message::{Content as SyncContent, Sent},
     },
-    store::{ContentsStore, Thread},
+    store::{ContentsStore, Store as _, Thread},
 };
+use presage_store_sqlite::SqliteStore;
 use protobuf::Message as _;
 
 /// What a frame turns into, ready to be stored.
@@ -634,14 +635,114 @@ pub(crate) enum ImportError {
         conversation: crate::ConversationId,
         source: sqlx::Error,
     },
+    /// Beginning or committing a transaction of records.
+    #[error("failed to {what} a transaction of the message history")]
+    Transaction {
+        what: &'static str,
+        source: presage_store_sqlite::SqliteStoreError,
+    },
 }
 
 impl crate::Classified for ImportError {
     fn kind(&self) -> crate::ErrorKind {
         match self {
             Self::Frame(_) => crate::ErrorKind::Refused,
-            Self::Store { .. } | Self::Expiry { .. } => crate::ErrorKind::Storage,
+            Self::Store { .. } | Self::Expiry { .. } | Self::Transaction { .. } => {
+                crate::ErrorKind::Storage
+            }
         }
+    }
+}
+
+/// Messages stored in one transaction: each commit syncs to disk, which one a message made the
+/// import of a long history take minutes. Signal-Desktop saves 10,000 at a time.
+pub(crate) const BATCH: usize = 1000;
+
+/// Stores records in transactions of [`BATCH`] messages. When the disappearing messages go is
+/// b33p's own table, another connection to the same database, so it is written after each
+/// commit rather than inside the transaction, whose write lock it would wait for.
+///
+/// Dropped before [`Self::finish`], the open transaction is rolled back: what was committed
+/// before stays, and importing again stores it once (see [`store`]).
+pub(crate) struct Writer<'a> {
+    store: &'a SqliteStore,
+    tables: &'a crate::local::LocalStore,
+    open: Option<SqliteStore>,
+    messages: usize,
+    expiries: HashMap<crate::ConversationId, Vec<(crate::MessageRef, u64)>>,
+}
+
+impl<'a> Writer<'a> {
+    pub(crate) fn new(store: &'a SqliteStore, tables: &'a crate::local::LocalStore) -> Self {
+        Self {
+            store,
+            tables,
+            open: None,
+            messages: 0,
+            expiries: HashMap::new(),
+        }
+    }
+
+    /// Stores `record`, committing once [`BATCH`] messages are in the transaction.
+    pub(crate) async fn write(&mut self, record: Record) -> Result<(), ImportError> {
+        if let Record::Expiry {
+            thread,
+            message,
+            at,
+        } = record
+        {
+            let conversation = crate::signal::conversation_id(&thread);
+            self.expiries
+                .entry(conversation)
+                .or_default()
+                .push((message, at));
+            return Ok(());
+        }
+        let message = matches!(record, Record::Message { .. });
+        let transaction = match &mut self.open {
+            Some(transaction) => transaction,
+            open @ None => open.insert(self.store.transaction().await.map_err(|source| {
+                ImportError::Transaction {
+                    what: "begin",
+                    source,
+                }
+            })?),
+        };
+        store(transaction, self.tables, record).await?;
+        if message {
+            self.messages += 1;
+            if self.messages >= BATCH {
+                self.commit().await?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Commits what is written, then keeps when its disappearing messages go.
+    pub(crate) async fn finish(mut self) -> Result<(), ImportError> {
+        self.commit().await
+    }
+
+    async fn commit(&mut self) -> Result<(), ImportError> {
+        if let Some(transaction) = self.open.take() {
+            transaction
+                .commit()
+                .await
+                .map_err(|source| ImportError::Transaction {
+                    what: "commit",
+                    source,
+                })?;
+        }
+        self.messages = 0;
+        for (conversation, expiries) in std::mem::take(&mut self.expiries) {
+            if let Err(source) = self.tables.set_expiries(&conversation, &expiries).await {
+                return Err(ImportError::Expiry {
+                    conversation,
+                    source,
+                });
+            }
+        }
+        Ok(())
     }
 }
 
@@ -1272,6 +1373,122 @@ mod tests {
         assert_eq!(photo.key.as_deref(), Some(&[5; 64][..]));
         assert_eq!(photo.digest.as_deref(), Some(&[6; 32][..]));
         assert_eq!((photo.size, photo.width), (Some(4321), Some(800)));
+    }
+
+    /// Recipients 1 (me) and 2, 4, 5 (three contacts), each with a chat (20, 21, 22), and
+    /// `count` texts spread over the three; every tenth is disappearing, its timer running.
+    fn long_history(count: u64) -> Vec<Vec<u8>> {
+        let contact = |id: u8| proto::Contact {
+            aci: Some([id; 16].to_vec()),
+            ..Default::default()
+        };
+        let mut frames = vec![
+            recipient(1, Destination::Self_(Default::default())),
+            recipient(2, Destination::Contact(contact(2))),
+            recipient(4, Destination::Contact(contact(4))),
+            recipient(5, Destination::Contact(contact(5))),
+            chat(20, 2),
+            chat(21, 4),
+            chat(22, 5),
+        ];
+        for n in 0..count {
+            let (chat, author) = [(20, 2), (21, 4), (22, 5)][(n % 3) as usize];
+            let mut text = proto::Frame::parse_from_bytes(&text(
+                chat,
+                author,
+                2000 + n,
+                false,
+                &format!("message {n}"),
+            ))
+            .unwrap();
+            if n % 10 == 0
+                && let Some(proto::frame::Item::ChatItem(item)) = &mut text.item
+            {
+                item.expireStartDate = Some(NOW - 1);
+                item.expiresInMs = Some(60_000);
+            }
+            frames.push(text.write_to_bytes().unwrap());
+        }
+        frames
+    }
+
+    /// A scratch store and table, in `dir`.
+    async fn stores(dir: &std::path::Path) -> (SqliteStore, crate::local::LocalStore) {
+        let url = format!("sqlite://{}?mode=rwc", dir.join("store.db3").display());
+        let store = SqliteStore::open(&url, OnNewIdentity::Trust).await.unwrap();
+        let options = sqlx::sqlite::SqliteConnectOptions::new()
+            .filename(dir.join("local.db3"))
+            .create_if_missing(true);
+        (
+            store,
+            crate::local::LocalStore::open(options).await.unwrap(),
+        )
+    }
+
+    /// The texts stored in each of [`long_history`]'s chats, and the disappearing ones known.
+    async fn stored(store: &SqliteStore, tables: &crate::local::LocalStore) -> (usize, usize) {
+        let (mut texts, mut expiring) = (0, 0);
+        for id in [2u8, 4, 5] {
+            let thread = Thread::Contact(ServiceId::Aci(Aci::from_uuid_bytes([id; 16])));
+            texts += store.messages(&thread, ..).await.unwrap().count();
+            let conversation = crate::signal::conversation_id(&thread);
+            expiring += tables.expiries(&conversation, ..).await.unwrap().len();
+        }
+        (texts, expiring)
+    }
+
+    /// A long history goes in in transactions of [`BATCH`] messages, every message once, and
+    /// when each disappearing one goes with it.
+    #[test]
+    fn a_long_history_is_stored_a_batch_at_a_time() {
+        let tmp = tempfile::tempdir().unwrap();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let (store, tables) = stores(tmp.path()).await;
+            let started = std::time::Instant::now();
+            let mut writer = Writer::new(&store, &tables);
+            for record in import(&long_history(2500)).0 {
+                writer.write(record).await.unwrap();
+            }
+            writer.finish().await.unwrap();
+            println!("2500 messages in {:?}", started.elapsed());
+            assert_eq!(stored(&store, &tables).await, (2500, 250));
+        });
+    }
+
+    /// An import stopped midway (the user skipping it, b33p quitting) keeps the batches it
+    /// committed and none of the one it was in; importing again stores the rest, nothing twice.
+    #[test]
+    fn a_stopped_import_keeps_whole_batches() {
+        let tmp = tempfile::tempdir().unwrap();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let (store, tables) = stores(tmp.path()).await;
+            let mut writer = Writer::new(&store, &tables);
+            let mut written = 0;
+            for record in import(&long_history(3000)).0 {
+                written += usize::from(matches!(record, Record::Message { .. }));
+                writer.write(record).await.unwrap();
+                if written == 2 * BATCH + 500 {
+                    break;
+                }
+            }
+            drop(writer);
+            assert_eq!(stored(&store, &tables).await, (2 * BATCH, 200));
+
+            let mut writer = Writer::new(&store, &tables);
+            for record in import(&long_history(3000)).0 {
+                writer.write(record).await.unwrap();
+            }
+            writer.finish().await.unwrap();
+            assert_eq!(stored(&store, &tables).await, (3000, 300));
+        });
     }
 
     fn alice_id() -> String {
