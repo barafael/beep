@@ -48,7 +48,9 @@ use super::{
     },
     pins::{PinOutcome, on_pin_change, pin_change},
     stories::{on_story, sent_to_list},
-    trust::{announce_identity_change, on_verified_elsewhere, refresh_trust_of},
+    trust::{
+        IdentityChecks, announce_identity_change_since, on_verified_elsewhere, refresh_trust_of,
+    },
 };
 
 /// Whether Signal refuses this device's credentials: it was removed from the account (the
@@ -266,6 +268,7 @@ pub(super) async fn handle_incoming(
     match incoming {
         Incoming::Connected => {
             kept.receipts.live = false;
+            kept.identities.clear();
             // The server warns when the phone hasn't been seen for a while: it may then remove
             // this device, and Signal's apps tell their user before.
             if manager
@@ -303,6 +306,7 @@ async fn handle_received(
         names,
         receipts,
         decrypted,
+        identities,
     } = kept;
     let events = &ctx.events;
     match received {
@@ -418,7 +422,8 @@ async fn handle_received(
             debug!(?kept, "presage kept");
             let metadata = &content.metadata;
             decrypted.note((metadata.sender, metadata.sender_device, stored_at(&content)));
-            let handled = handle_content(manager, ctx, names, receipts, &content, &kept).await;
+            let handled =
+                handle_content(manager, ctx, names, receipts, identities, &content, &kept).await;
             if receipts.live {
                 receipts.send(&ctx.outbox).await;
             }
@@ -588,6 +593,7 @@ async fn handle_content(
     ctx: &Ctx,
     names: &mut Names,
     receipts: &mut Receipts,
+    identities: &mut IdentityChecks,
     content: &Content,
     kept: &Stored,
 ) -> bool {
@@ -658,7 +664,8 @@ async fn handle_content(
     }
     // From someone whose safety number changed: the store noted it while decrypting.
     if content.metadata.sender != own_id(manager) {
-        announce_identity_change(manager, ctx, names, content.metadata.sender).await;
+        announce_identity_change_since(manager, ctx, names, identities, content.metadata.sender)
+            .await;
         refresh_trust_of(manager, ctx, content.metadata.sender).await;
     }
     match &content.body {
@@ -1421,6 +1428,7 @@ pub(super) struct Kept {
     names: Names,
     receipts: Receipts,
     decrypted: Decrypted,
+    identities: IdentityChecks,
 }
 
 impl Kept {

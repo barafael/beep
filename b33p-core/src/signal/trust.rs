@@ -1,5 +1,7 @@
 //! Safety numbers: identity keys, verifying them here and elsewhere, how far each is trusted.
 
+use std::collections::HashMap;
+
 use super::errors::send_kind;
 use crate::outbox::{SendFailure, Sends as _};
 use presage::{
@@ -71,6 +73,13 @@ async fn show_identity_notes(
     }
 }
 
+/// How far back [`announce_identity_change`] looks for a note of a changed safety number.
+const IDENTITY_NOTE_WINDOW: u64 = 5 * 60 * 1000;
+
+/// How much of what [`IdentityChecks`] has looked at is looked at again: presage stamps a note
+/// as it starts saving it, and a send (beside the receive loop) may commit it a little later.
+const IDENTITY_CHECK_OVERLAP: u64 = 10_000;
+
 /// Shows the note of a changed safety number the store may have saved in the last few minutes;
 /// see [`show_identity_notes`].
 pub(super) async fn announce_identity_change(
@@ -79,7 +88,47 @@ pub(super) async fn announce_identity_change(
     names: &mut Names,
     contact: ServiceId,
 ) {
-    let since = crate::now_millis().saturating_sub(5 * 60 * 1000);
+    let since = crate::now_millis().saturating_sub(IDENTITY_NOTE_WINDOW);
+    show_identity_notes(manager, ctx, names, contact, since).await;
+}
+
+/// When the receive loop last looked in each contact's chat for notes of a changed safety
+/// number. It looks at every message that comes, and a backlog of hundreds from one contact
+/// within [`IDENTITY_NOTE_WINDOW`] would have each look read all the messages before it.
+#[derive(Default)]
+pub(super) struct IdentityChecks(HashMap<ServiceId, u64>);
+
+impl IdentityChecks {
+    /// From when to look in `contact`'s chat at `now`: the last few minutes, but nothing a look
+    /// before has read (less [`IDENTITY_CHECK_OVERLAP`]). A note is stamped with the time the
+    /// store saves it, so it is newer than any look made before; the messages of a backlog
+    /// carry the earlier times they were sent at.
+    fn since(&mut self, contact: ServiceId, now: u64) -> u64 {
+        let window = now.saturating_sub(IDENTITY_NOTE_WINDOW);
+        let since = match self.0.get(&contact) {
+            Some(&last) => window.max(last.saturating_sub(IDENTITY_CHECK_OVERLAP)),
+            None => window,
+        };
+        self.0.insert(contact, now);
+        since
+    }
+
+    /// Forgets the looks so far: the next of each contact reads their last few minutes again.
+    pub(super) fn clear(&mut self) {
+        self.0.clear();
+    }
+}
+
+/// [`announce_identity_change`] for a message that came from `contact`, reading only what came
+/// since the last look ([`IdentityChecks`]).
+pub(super) async fn announce_identity_change_since(
+    manager: &Mgr,
+    ctx: &Ctx,
+    names: &mut Names,
+    checks: &mut IdentityChecks,
+    contact: ServiceId,
+) {
+    let since = checks.since(contact, crate::now_millis());
     show_identity_notes(manager, ctx, names, contact, since).await;
 }
 
@@ -625,6 +674,45 @@ mod tests {
                 "a note of verifying, not of a change"
             );
         });
+    }
+
+    /// The receive loop's look for a changed safety number reads the last few minutes the first
+    /// time, and after that only what came since the look before (less a margin), per contact:
+    /// a backlog's messages, sent before, aren't read again for each of them, and a note,
+    /// stamped when the store saves it, is still found.
+    #[test]
+    fn identity_checks_read_only_what_is_new() {
+        let alice = ServiceId::parse_from_service_id_string("00000000-0000-0000-0000-00000000000a")
+            .unwrap();
+        let bob = ServiceId::parse_from_service_id_string("00000000-0000-0000-0000-00000000000b")
+            .unwrap();
+        let mut checks = IdentityChecks::default();
+        let now = 1_800_000_000_000;
+        assert_eq!(checks.since(alice, now), now - IDENTITY_NOTE_WINDOW);
+        // A backlog: each look after the first starts at the one before, less the margin.
+        for step in 1..=300 {
+            let at = now + step * 5;
+            assert_eq!(
+                checks.since(alice, at),
+                at - 5 - IDENTITY_CHECK_OVERLAP,
+                "look {step}"
+            );
+        }
+        // A note the store stamps after a look is in the next look's window.
+        let looked = now + 1_000_000;
+        checks.since(alice, looked);
+        let note = looked + 1;
+        assert!(checks.since(alice, looked + 2_000) <= note);
+        // Long after: no further back than the window.
+        let later = looked + 3_600_000;
+        assert_eq!(checks.since(alice, later), later - IDENTITY_NOTE_WINDOW);
+        // Each contact on their own, and all from the window again once forgotten.
+        assert_eq!(checks.since(bob, later), later - IDENTITY_NOTE_WINDOW);
+        checks.clear();
+        assert_eq!(
+            checks.since(alice, later + 1),
+            later + 1 - IDENTITY_NOTE_WINDOW
+        );
     }
 
     /// A note in the chat for verifying, and for clearing a verification; none for repeating
