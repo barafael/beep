@@ -173,7 +173,8 @@ pod, volumes, network, image tags, and this worktree's scratch directories for i
 record); `clean --strays` does the same for every box with no pod and nobody holding it.
 
 `stress-volume`, `stress-interrupt`, `stress-content`, `stress-concurrency` and `stress-soak`
-run only when named, each on a box of its own, after the others: bursts of messages; b33p killed while it receives,
+run only when named, each on a box of its own, after the others: bursts of messages (and a backlog sent while b33p is
+stopped, `TESTBOX_BACKLOG` messages, 200 by default, timed from b33p's log); b33p killed while it receives,
 sends and saves; awkward texts, broken and huge pictures, odd file names; several clients
 sending at once; half an hour of mixed traffic (`TESTBOX_SOAK_MINUTES`, from a seed it prints,
 which `TESTBOX_SEED` repeats) while b33p's memory and open files are watched

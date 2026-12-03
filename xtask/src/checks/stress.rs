@@ -155,6 +155,9 @@ pub(super) enum StressError {
     /// A burst of no texts, whose last b33p can't be waited for.
     #[error("no texts to wait for")]
     NoTexts,
+    /// b33p's log has no `synced with Signal` after a connection since `since`.
+    #[error("b33p logged no catching up since {since}")]
+    NotSynced { since: u64 },
 }
 
 /// Each of `items`, a line each.
@@ -307,18 +310,22 @@ pub(crate) fn volume(
         },
     );
 
+    let backlog = backlog()?;
     checks.record(
-        &format!("{BURST} messages sent while b33p is stopped reach it once it starts"),
+        &format!("{backlog} messages sent while b33p is stopped reach it once it starts"),
         || {
-            let texts = numbered("testbox stress: while stopped", BURST);
+            let texts = numbered("testbox stress: while stopped", backlog);
             containers.stop(B33P)?;
             peer.send_all(&primary_aci, &texts)?;
             let since = process::now()?;
             containers.start(B33P)?;
             b33p = started_b33p(containers, &sockets.b33p, since)?;
-            let started = Instant::now();
             chat_previewing(&mut b33p, last(&texts)?)?;
-            println!("  b33p caught up in {:?}", started.elapsed());
+            let took = caught_up(containers, since)?;
+            println!(
+                "  b33p caught up in {took:.2?}, {:.2} ms a message (from its log: connected to synced)",
+                took.as_secs_f64() * 1000.0 / backlog as f64
+            );
             memory(containers, "after catching up");
             responsive(&mut b33p)?;
             select(&mut b33p, &conversation)?;
@@ -1131,6 +1138,70 @@ fn text_at(snapshot: &Snapshot, index: u32) -> &str {
         .map_or("", |message| message.text.as_str())
 }
 
+/// How many messages [`volume`] sends while b33p is stopped: `TESTBOX_BACKLOG`, or [`BURST`].
+fn backlog() -> Result<usize, EnvNumberError> {
+    Ok(env_number("TESTBOX_BACKLOG")?.unwrap_or(BURST))
+}
+
+/// How long b33p took from connecting to Signal to having received everything queued for it
+/// (its log's `connected to Signal; syncing` and the `synced with Signal` after it), at its first
+/// connection since `since` (seconds since the epoch). The harness is ready only once b33p has
+/// started, so a clock in the check would miss most of it.
+fn caught_up(containers: &Pod, since: u64) -> Result<Duration, Failure> {
+    let deadline = Instant::now() + PATIENCE;
+    loop {
+        let log = containers.log(B33P)?;
+        let mut connected = None;
+        for line in log.lines() {
+            let Some(at) = log_time(line) else { continue };
+            if at < since as f64 {
+                continue;
+            }
+            match connected {
+                None if line.contains("connected to Signal; syncing") => connected = Some(at),
+                Some(from) if line.contains("synced with Signal") => {
+                    return Ok(Duration::from_secs_f64(at - from));
+                }
+                _ => {}
+            }
+        }
+        if Instant::now() >= deadline {
+            return Err(StressError::NotSynced { since }.into());
+        }
+        thread::sleep(Duration::from_secs(1));
+    }
+}
+
+/// When a log line of b33p's was written, in seconds since the epoch: the RFC 3339 time in UTC
+/// that tracing starts it with (`2026-12-02T21:24:31.618939Z`), after any colour codes.
+fn log_time(line: &str) -> Option<f64> {
+    // Colour codes have digits too (`\x1b[2m`): the time is where a date's shape starts.
+    let bytes = line.as_bytes();
+    let start = (0..bytes.len()).find(|&i| {
+        bytes.get(i..i + 11).is_some_and(|date| {
+            date[..4].iter().all(u8::is_ascii_digit) && date[4] == b'-' && date[10] == b'T'
+        })
+    })?;
+    let stamp = line.get(start..)?;
+    let stamp = stamp.get(..stamp.find('Z')?)?;
+    let (date, time) = stamp.split_once('T')?;
+    let mut date = date.splitn(3, '-').map(str::parse::<i64>);
+    let (year, month, day) = (date.next()?.ok()?, date.next()?.ok()?, date.next()?.ok()?);
+    let mut time = time.splitn(3, ':');
+    let hours: f64 = time.next()?.parse().ok()?;
+    let minutes: f64 = time.next()?.parse().ok()?;
+    let seconds: f64 = time.next()?.parse().ok()?;
+    // Days since 1970-01-01 of a date in the proleptic Gregorian calendar (Howard Hinnant's
+    // `days_from_civil`).
+    let year = if month <= 2 { year - 1 } else { year };
+    let era = year.div_euclid(400);
+    let of_era = year - era * 400;
+    let of_year = (153 * (month + if month > 2 { -3 } else { 9 }) + 2) / 5 + day - 1;
+    let of_cycle = of_era * 365 + of_era / 4 - of_era / 100 + of_year;
+    let days = era * 146_097 + of_cycle - 719_468;
+    Some(days as f64 * 86_400.0 + hours * 3600.0 + minutes * 60.0 + seconds)
+}
+
 /// How long [`soak`] runs: `TESTBOX_SOAK_MINUTES`, or half an hour.
 fn soak_minutes() -> Result<u64, EnvNumberError> {
     Ok(env_number("TESTBOX_SOAK_MINUTES")?.unwrap_or(30))
@@ -1701,6 +1772,25 @@ mod tests {
             files,
             answer: Duration::from_millis(5),
         }
+    }
+
+    #[test]
+    fn log_lines_are_timed_in_seconds_since_the_epoch() {
+        let close = |line: &str, expected: f64| {
+            let at = log_time(line).unwrap();
+            assert!((at - expected).abs() < 1e-3, "{line}: {at} for {expected}");
+        };
+        close("1970-01-01T00:00:00Z  INFO b33p: start", 0.0);
+        close(
+            "\u{1b}[2m2026-12-02T21:24:31.618939Z\u{1b}[0m \u{1b}[32m INFO\u{1b}[0m b33p_core::signal::receive: connected to Signal; syncing",
+            1_796_246_671.618_939,
+        );
+        close("2024-02-29T23:59:59Z leap day", 1_709_251_199.0);
+        assert_eq!(log_time("Slint: Failed to create system tray icon"), None);
+        assert_eq!(
+            log_time("00:00:00.000 [ERROR] [../cage.c:535] no XWayland"),
+            None
+        );
     }
 
     #[test]
