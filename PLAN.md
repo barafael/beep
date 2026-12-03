@@ -78,6 +78,17 @@ Pull request states as of 2026-11-22:
   - gferon's #507 starts moving the REST calls (sending, keys, devices) to gRPC; receiving
     stays on the websocket. Merged 2026-11-26, with #510 (the read receipts setting at
     linking); the branch was rebuilt on them 2026-11-28 (a84a950, libsignal 0.108.2).
+    `fix/grpc-timeouts` (2026-11-30, e1f3168) bounds its channel: the TLS handshake (10 s, as
+    TCP), each call (30 s) and the HTTP/2 keepalive's answer (20 s). Without it, a send to a
+    server that took the TCP connection but never answered TLS (the testbox's paused server)
+    hung until the server came back. To offer upstream as a follow-up to #507.
+  - `fix/session-without-current-state` (2026-12-02, a6e7442), on #488: libsignal 0.108 breaks a
+    deadlock of two sessions started at once by archiving the current one, and the sender, which
+    asked only whether a record existed, then deleted the record with the session the peer was
+    still writing on (its next message needed a used one-time pre-key: lost). The sender now asks
+    for a usable current session, as Signal's apps do, and leaves a fetched bundle when the
+    peer's session came meanwhile, which is what started the deadlock. `pr/sender-key-send`
+    merges it and checks each device the same way. To offer upstream after #488.
   - No pull request yet, to offer: `pr/sender-key-send` (a group message in one request),
     `pr/story-list-send` (the same without a group id, for story lists), `fix/sealed-plaintext`.
   - b33p's own: `pr/custom-servers` (servers of one's own, which the test box needs).
