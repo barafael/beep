@@ -54,11 +54,10 @@ function handle(message) {
       display.canvas.height = message.height;
       break;
     }
-    case 'state': {
+    // Why a display shows nothing new: 'stalled' (a change couldn't be drawn) or 'ended'.
+    case 'status': {
       const display = displays[message.display];
-      display.caption.textContent = message.state === ''
-        ? display.name
-        : `${display.name}: ${message.state}`;
+      display.caption.textContent = `${display.name}: ${message.status}: ${message.reason}`;
       break;
     }
   }

@@ -24,13 +24,17 @@ slint::slint! {
     #[edition = "1.19"]
     import { CheckBox, Palette } from "std-widgets.slint";
 
+    // Where a display is: connecting, showing itself, or ended (or never connected).
+    export enum Status { connecting, live, ended }
+
     export struct Screen {
         // Its place among all the displays, which the callbacks name it by.
         index: int,
         name: string,
         frame: image,
-        // Why it shows nothing, or nothing new: empty while it shows its display.
-        state: string,
+        status: Status,
+        // Why it ended.
+        reason: string,
         shown: bool,
     }
 
@@ -50,7 +54,9 @@ slint::slint! {
         spacing: 2px;
 
         Text {
-            text: root.screen.state == "" ? root.screen.name : root.screen.name + ": " + root.screen.state;
+            text: root.screen.status == Status.live ? root.screen.name
+                : root.screen.status == Status.connecting ? root.screen.name + ": connecting"
+                : root.screen.name + ": " + root.screen.reason;
             color: Palette.foreground;
         }
         Rectangle {
@@ -236,8 +242,12 @@ fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                 index: i32::try_from(index).unwrap_or(i32::MAX),
                 name: target.name.clone().into(),
                 frame: slint::Image::default(),
-                state: match client {
-                    Ok(_) => "connecting".into(),
+                status: match client {
+                    Ok(_) => Status::Connecting,
+                    Err(_) => Status::Ended,
+                },
+                reason: match client {
+                    Ok(_) => Default::default(),
                     Err(error) => Report(error).to_string().into(),
                 },
                 shown: true,
@@ -369,30 +379,48 @@ async fn follow(
                 frame.height().into(),
             );
             let landed = display.clone();
-            shown(&viewer, index, Some(pixels), String::new(), move || {
+            shown(&viewer, index, Shown::Frame(pixels), move || {
                 landed.in_flight.store(false, Ordering::Release);
             });
         }
     })
     .await;
-    shown(&viewer, index, None, Report(&ended).to_string(), || {});
+    shown(
+        &viewer,
+        index,
+        Shown::Ended(Report(&ended).to_string()),
+        || {},
+    );
 }
 
-/// Puts display `index`'s frame, if any, and state into the window, then `landed`.
+/// What a display's task puts into the window.
+enum Shown {
+    /// A frame: the display is live.
+    Frame(SharedPixelBuffer<Rgba8Pixel>),
+    /// Why it ended; its last frame stays.
+    Ended(String),
+}
+
+/// Puts what display `index` shows into the window, then `landed`.
 fn shown(
     viewer: &Weak<Viewer>,
     index: usize,
-    pixels: Option<SharedPixelBuffer<Rgba8Pixel>>,
-    state: String,
+    shown: Shown,
     landed: impl FnOnce() + Send + 'static,
 ) {
     let updated = viewer.upgrade_in_event_loop(move |viewer| {
         let screens = viewer.get_screens();
         if let Some(mut screen) = screens.row_data(index) {
-            if let Some(pixels) = pixels {
-                screen.frame = slint::Image::from_rgba8(pixels);
+            match shown {
+                Shown::Frame(pixels) => {
+                    screen.frame = slint::Image::from_rgba8(pixels);
+                    screen.status = Status::Live;
+                }
+                Shown::Ended(reason) => {
+                    screen.status = Status::Ended;
+                    screen.reason = reason.into();
+                }
             }
-            screen.state = state.into();
             screens.set_row_data(index, screen);
         }
         landed();

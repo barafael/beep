@@ -164,7 +164,8 @@ struct Display {
     index: u8,
     name: String,
     frame: Mutex<Frame>,
-    /// Why it ended, once it has: for a page that comes after, or falls behind past it.
+    /// Why it ended, once it has (or never started): for a page that comes after, or falls
+    /// behind past it.
     ended: Mutex<Option<String>>,
     updates: broadcast::Sender<Message>,
     input: mpsc::UnboundedSender<X11Event>,
@@ -224,7 +225,13 @@ async fn serve(
         });
         match testbox_vnc::connect(&target.socket).await {
             Ok(client) => connected.push((display.clone(), client, events)),
-            Err(error) => eprintln!("testbox-web: {}: {}", target.name, Report(&error)),
+            Err(error) => {
+                let reason = Report(&error).to_string();
+                eprintln!("testbox-web: {}: {reason}", target.name);
+                if let Ok(mut ended) = display.ended.lock() {
+                    *ended = Some(reason);
+                }
+            }
         }
         displays.push(display);
     }
@@ -375,10 +382,23 @@ enum ToPage<'served> {
         width: u16,
         height: u16,
     },
-    State {
+    /// Why a display shows nothing new.
+    Status {
         display: u8,
-        state: &'served str,
+        #[serde(flatten)]
+        status: Status<'served>,
     },
+}
+
+/// Why a display shows nothing new, and what the page says of it: `"status": "stalled"` or
+/// `"ended"`, with a `"reason"`.
+#[derive(Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+enum Status<'reason> {
+    /// Still connected, but a change couldn't be drawn.
+    Stalled { reason: &'reason str },
+    /// Not connected: it never was, or the connection ended.
+    Ended { reason: &'reason str },
 }
 
 /// `message` as a WebSocket text message; none if it doesn't serialize, which is said.
@@ -502,13 +522,13 @@ async fn relay(display: Arc<Display>, page: mpsc::Sender<Message>) {
             (display.updates.subscribe(), whole_frame(&display, &frame))
         };
         let ended = display.ended.lock().ok().and_then(|ended| ended.clone());
-        let state = ended.and_then(|state| {
-            json(&ToPage::State {
+        let status = ended.and_then(|reason| {
+            json(&ToPage::Status {
                 display: display.index,
-                state: &state,
+                status: Status::Ended { reason: &reason },
             })
         });
-        for message in whole.into_iter().chain(state) {
+        for message in whole.into_iter().chain(status) {
             if page.send(message).await.is_err() {
                 return;
             }
@@ -568,25 +588,25 @@ async fn follow(
         match pixels(display.index, region, frame) {
             Ok(message) => publish(&display, message),
             Err(error) => {
-                let state = Report(&error).to_string();
-                eprintln!("testbox-web: {}: {state}", display.name);
-                publish_state(&display, &state);
+                let reason = Report(&error).to_string();
+                eprintln!("testbox-web: {}: {reason}", display.name);
+                publish_status(&display, Status::Stalled { reason: &reason });
             }
         }
     })
     .await;
-    let state = Report(&ended).to_string();
+    let reason = Report(&ended).to_string();
     if let Ok(mut kept) = display.ended.lock() {
-        *kept = Some(state.clone());
+        *kept = Some(reason.clone());
     }
-    publish_state(&display, &state);
+    publish_status(&display, Status::Ended { reason: &reason });
 }
 
 /// Tells the pages why a display shows nothing new.
-fn publish_state(display: &Display, state: &str) {
-    if let Some(message) = json(&ToPage::State {
+fn publish_status(display: &Display, status: Status<'_>) {
+    if let Some(message) = json(&ToPage::Status {
         display: display.index,
-        state,
+        status,
     }) {
         publish(display, message);
     }
@@ -655,4 +675,26 @@ fn dom_keysym(key: &str) -> Option<u32> {
         _ => return None,
     };
     Some(named.keysym())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The page reads a status as `status` and `reason` beside the display (page/viewer.js).
+    #[test]
+    fn a_status_is_tagged_beside_the_display() {
+        let message = |status| {
+            serde_json::to_value(ToPage::Status { display: 2, status })
+                .expect("a status serializes")
+        };
+        assert_eq!(
+            message(Status::Ended { reason: "gone" }),
+            serde_json::json!({"type": "status", "display": 2, "status": "ended", "reason": "gone"})
+        );
+        assert_eq!(
+            message(Status::Stalled { reason: "short" }),
+            serde_json::json!({"type": "status", "display": 2, "status": "stalled", "reason": "short"})
+        );
+    }
 }
