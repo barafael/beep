@@ -57,6 +57,8 @@ pub(crate) fn service_kind(error: &ServiceError) -> ErrorKind {
         {
             ErrorKind::Unreachable
         }
+        // The server's answer (a CDN's, as reqwest's status error): busy or failing may pass.
+        ServiceError::Http(error) if error.status().is_some() => http_kind(error),
         // Over gRPC (messages are sent there): no connection to the server, or a call that got
         // no answer. tonic gives a connection that failed `Unavailable`, a call past its
         // deadline `Cancelled`, a connection that broke under the call `Unknown` or what its

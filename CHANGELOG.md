@@ -131,6 +131,10 @@ The release workflow takes a version's notes from here (the section headed with 
 - Changing a chat's settings no longer goes back on another change made at the same moment.
 - Esc also closes the join dialog, the calendar and the dialogs that ask first.
 - Two messages you send within the same millisecond no longer take each other's place.
+- Attachments the CDN no longer has (it keeps them some 45 days, so most older ones) say
+  they are no longer available on Signal's servers, instead of an HTTP 404 error, and are
+  not asked for again. A busy or failing CDN (503, 429) no longer leaves an attachment
+  failed for good: it is tried again when it shows again.
 - Two messages at the same millisecond in one chat are both kept: one that arrived at the moment
   someone else's did, or went out at the moment one came, is no longer lost when b33p restarts.
   Of two sent from one person's two devices at the same moment, the first stays, and is still

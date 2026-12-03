@@ -453,10 +453,7 @@ async fn download(cdn: &PushService, attachment: &Attachment) -> Result<Vec<u8>,
         .clone()
         .get_attachment(&pointer)
         .await
-        .map_err(|e| match e {
-            ServiceError::NotFoundError => AttachmentError::Gone,
-            e => AttachmentError::Fetch(e),
-        })?;
+        .map_err(fetch_error)?;
     let mut data = Vec::with_capacity(download.content_length.unwrap_or_default() as usize);
     download
         .stream
@@ -469,6 +466,20 @@ async fn download(cdn: &PushService, attachment: &Attachment) -> Result<Vec<u8>,
             step: "decrypting the attachment",
             source,
         })?
+}
+
+/// What a failed request to the CDN means. The CDN answers 404 for an attachment past the
+/// time it keeps them (Signal's transit tier: some 45 days), which most older attachments
+/// are; libsignal-service hands that over as reqwest's status error, not as
+/// [`ServiceError::NotFoundError`].
+fn fetch_error(error: ServiceError) -> AttachmentError {
+    match &error {
+        ServiceError::NotFoundError => AttachmentError::Gone,
+        ServiceError::Http(e) if e.status() == Some(reqwest::StatusCode::NOT_FOUND) => {
+            AttachmentError::Gone
+        }
+        _ => AttachmentError::Fetch(error),
+    }
 }
 
 /// Checks and decrypts a downloaded attachment. The HMAC under the attachment's own key always
@@ -1326,6 +1337,58 @@ fn extension(content_type: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The error reqwest gives for a server that answers `status` to a CDN download, as
+    /// libsignal-service's `get_from_cdn` passes it on.
+    async fn cdn_answering(status: &'static str) -> ServiceError {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("a port on the loopback");
+        let address = listener.local_addr().expect("the listener's address");
+        let server = tokio::spawn(async move {
+            let (mut connection, _) = listener.accept().await.expect("the client connects");
+            let mut request = Vec::new();
+            let mut buffer = [0; 1024];
+            while !request.ends_with(b"\r\n\r\n") {
+                let read = connection
+                    .read(&mut buffer)
+                    .await
+                    .expect("the request comes");
+                assert_ne!(read, 0, "the client closed first");
+                request.extend_from_slice(&buffer[..read]);
+            }
+            let answer = format!("HTTP/1.1 {status}\r\ncontent-length: 0\r\n\r\n");
+            connection
+                .write_all(answer.as_bytes())
+                .await
+                .expect("the answer goes");
+        });
+        let response = reqwest::Client::new()
+            .get(format!("http://{address}/attachments/key"))
+            .send()
+            .await
+            .expect("the server answers");
+        server.await.expect("the server answered");
+        ServiceError::Http(response.error_for_status().expect_err("not a success"))
+    }
+
+    /// An attachment the CDN no longer has (404: past the time it keeps them, as most older
+    /// ones are) is gone for good, and said so; a CDN busy or failing may answer later.
+    #[tokio::test]
+    async fn an_attachment_the_cdn_no_longer_has_is_gone() {
+        use crate::Classified as _;
+        let gone = fetch_error(cdn_answering("404 Not Found").await);
+        assert!(matches!(gone, AttachmentError::Gone), "{gone:?}");
+        assert!(!crate::Error::from(gone).retryable());
+        for status in ["503 Service Unavailable", "429 Too Many Requests"] {
+            let failed = fetch_error(cdn_answering(status).await);
+            assert!(matches!(failed, AttachmentError::Fetch(_)), "{failed:?}");
+            assert_eq!(failed.kind(), ErrorKind::Unreachable, "{status}");
+        }
+        let refused = fetch_error(cdn_answering("403 Forbidden").await);
+        assert_eq!(refused.kind(), ErrorKind::Refused);
+    }
 
     /// An animated PNG's and WebP's frames come with their delays; a still picture, or one
     /// with a frame too short to mean it, as browsers take them.
