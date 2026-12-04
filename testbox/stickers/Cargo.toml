@@ -13,8 +13,8 @@ publish = false
 [dependencies]
 testbox-tools = { path = "../tools" }
 thiserror = "2"
-presage = { git = "https://github.com/barafael/presage", rev = "bf972a3262bcb20de524c5ea17729d0f3c53c5bb" }
-presage-store-sqlite = { git = "https://github.com/barafael/presage", rev = "bf972a3262bcb20de524c5ea17729d0f3c53c5bb" }
+presage = { git = "https://github.com/barafael/presage", rev = "c8f01e6b7498902aea2f460067f013836877ee69" }
+presage-store-sqlite = { git = "https://github.com/barafael/presage", rev = "c8f01e6b7498902aea2f460067f013836877ee69" }
 # libsignal-service's (its `PushService::request` takes a `reqwest::Method`).
 reqwest = { version = "0.13", default-features = false }
 serde = { version = "1", features = ["derive"] }

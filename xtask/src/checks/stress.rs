@@ -3,6 +3,7 @@
 //! clients at once, and a long run of mixed traffic. Each check says what b33p must still show
 //! afterwards; what it measures on the way (how long, how much memory) it prints.
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -155,6 +156,12 @@ pub(super) enum StressError {
     /// A burst of no texts, whose last b33p can't be waited for.
     #[error("no texts to wait for")]
     NoTexts,
+    /// The peer got delivery receipts for `receipted` of its messages, fewer than `count`.
+    #[error("the peer got delivery receipts for {receipted} messages, not {count}")]
+    Unreceipted { count: usize, receipted: usize },
+    /// The peer got two or more delivery receipts for each of these of its messages.
+    #[error("the peer got more than one delivery receipt for {} messages: {twice:?}", twice.len())]
+    ReceiptedTwice { twice: Vec<u64> },
     /// b33p's log has no `synced with Signal` after a connection since `since`.
     #[error("b33p logged no catching up since {since}")]
     NotSynced { since: u64 },
@@ -336,8 +343,70 @@ pub(crate) fn volume(
         },
     );
 
+    checks.record(
+        "the peer gets one delivery receipt for each message, not two",
+        || receipted_once(&peer, backlog),
+    );
+
     checks.record("b33p logged no panic", || no_panic(containers, B33P));
     Ok(())
+}
+
+/// The peer, syncing until at least `count` of its messages have a delivery receipt (b33p sends
+/// those of a backlog once it has caught up), got none receipted twice: b33p receipts what it
+/// received, and presage must not do so as well.
+fn receipted_once(peer: &Presage, count: usize) -> Result<(), Failure> {
+    let mut receipted: HashMap<u64, usize> = HashMap::new();
+    let deadline = Instant::now() + PATIENCE;
+    let mut settled = false;
+    loop {
+        for line in peer.sync()?.lines() {
+            for timestamp in delivery_receipt_timestamps(line) {
+                *receipted.entry(timestamp).or_default() += 1;
+            }
+        }
+        if receipted.len() >= count {
+            // Once more, for any second receipt still on its way.
+            if settled {
+                break;
+            }
+            settled = true;
+            thread::sleep(Duration::from_secs(5));
+        } else if Instant::now() >= deadline {
+            return Err(StressError::Unreceipted {
+                count,
+                receipted: receipted.len(),
+            }
+            .into());
+        }
+    }
+    let mut twice: Vec<u64> = receipted
+        .into_iter()
+        .filter(|&(_, times)| times > 1)
+        .map(|(timestamp, _)| timestamp)
+        .collect();
+    twice.sort_unstable();
+    if twice.is_empty() {
+        println!("  {count} or more receipted, each once");
+        Ok(())
+    } else {
+        Err(StressError::ReceiptedTwice { twice }.into())
+    }
+}
+
+/// The timestamps a line of presage-cli's names a delivery receipt for: "got Delivery receipt
+/// for messages sent at [1, 2]" (presage-cli/src/main.rs).
+fn delivery_receipt_timestamps(line: &str) -> Vec<u64> {
+    const PRINTED: &str = "got Delivery receipt for messages sent at [";
+    let Some((_, rest)) = line.split_once(PRINTED) else {
+        return Vec::new();
+    };
+    let Some((list, _)) = rest.split_once(']') else {
+        return Vec::new();
+    };
+    list.split(", ")
+        .filter_map(|timestamp| timestamp.trim().parse().ok())
+        .collect()
 }
 
 /// b33p killed while it receives, sends and downloads, and the server hanging.
@@ -1772,6 +1841,24 @@ mod tests {
             files,
             answer: Duration::from_millis(5),
         }
+    }
+
+    #[test]
+    fn delivery_receipts_printed_by_presage_cli_are_read() {
+        assert_eq!(
+            delivery_receipt_timestamps(
+                "From Primary: x @ 17: got Delivery receipt for messages sent at [1796246648590, 1796246648702]"
+            ),
+            vec![1_796_246_648_590, 1_796_246_648_702]
+        );
+        assert_eq!(
+            delivery_receipt_timestamps("got Read receipt for messages sent at [1]"),
+            Vec::<u64>::new()
+        );
+        assert_eq!(
+            delivery_receipt_timestamps("To Peer @ 17 / text"),
+            Vec::<u64>::new()
+        );
     }
 
     #[test]

@@ -13,7 +13,7 @@ use presage::{
         content::{Content, ContentBody},
         protocol::{DeviceId, ProtocolAddress, PublicKey, ServiceId, SignalProtocolError},
     },
-    manager::Kept as Stored,
+    manager::{Kept as Stored, ReceiveOptions},
     model::messages::Received,
     proto::{
         DecryptionErrorMessage, ReceiptMessage, SyncMessage, TypingMessage,
@@ -147,7 +147,11 @@ impl Receiver {
         let _watching = AbortOnDrop(watching);
         loop {
             let mut reconnect_now = false;
-            match self.manager.receive_messages().await {
+            // b33p sends delivery receipts itself (`Receipts`): not to unanswered message
+            // requests, and all of a backlog's once it has caught up. presage's would go out as
+            // well, each message receipted twice.
+            let options = ReceiveOptions::default().delivery_receipts(false);
+            match self.manager.receive_messages_with(options).await {
                 Ok(messages) => {
                     info!("connected to Signal; syncing");
                     if incoming.send(Incoming::Connected).await.is_err() {
