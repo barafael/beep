@@ -787,7 +787,7 @@ fn decode_full(data: &[u8]) -> Option<FullPicture> {
     let picture = if edge > VIEW_EDGE {
         let (w, h) =
             crate::resample::scaled((width, height), f64::from(VIEW_EDGE) / f64::from(edge));
-        crate::resample::shrink(&picture, w, h)?
+        crate::resample::shrink_owned(picture, w, h).ok()?
     } else {
         picture
     };
@@ -1238,7 +1238,8 @@ fn decode_picture(data: &[u8], (width, height): (u32, u32)) -> Option<Picture> {
     let scale = (f64::from(width) / f64::from(picture.width))
         .min(f64::from(height) / f64::from(picture.height));
     let (width, height) = crate::resample::scaled((picture.width, picture.height), scale);
-    Some(crate::resample::shrink(&picture, width, height).unwrap_or(picture))
+    // The decoded picture is not needed after: shrunk without a copy of it.
+    Some(crate::resample::shrink_owned(picture, width, height).unwrap_or_else(|picture| picture))
 }
 
 /// Decodes a picture scaled to at most `edge` pixels a side.
