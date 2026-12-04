@@ -273,16 +273,16 @@ docs/testbox-review.md, docs/testbox-stress.md, docs/testbox-tour.md, docs/testb
   `expiring` and `story_kept` notices; a `Storage` actor for `storage_changed`, following and
   writing in one; a shutdown that drops the context and awaits the actors in order instead of
   aborting them; a trait over `Sending`'s presage calls, to test its ordering with a fake.
-- **Speed:** batched saves for the history import: `ContentsStore::save_messages` (branch
-  `pr/batch-save-messages` of our presage, not in `langis/integration`; an import far faster
-  than one save a message): rebase it onto the integration branch, append its migration, import with
-  `save_messages` about 1,000 at a time. (The thread index went another way: b33p's own
-  `b33p_thread_messages_thread_ts_sender`, which our presage finds a thread's messages through;
-  upstream #502 replaced our paged reads.) Store calls while catching up: reading
-  `handle_content` suggests 6 to 8 small store calls per received message, measured only with the
-  mock; count them with a counting layer around the store while an account receives a backlog of
-  a few thousand messages in the testbox, to see whether one transaction per batch pays.
-  `ChatMessage.quote` and `.preview` boxed, as `LinkPreview.image` is (that made a message about
+- **Speed:** catching up and the history import, done
+  (`docs/testbox-initial-sync-2026-12-03.md`): 1000 queued messages in 2.55 s, not 33.4 s; the
+  history imported a thousand messages to a transaction (`import::Writer`), so
+  `pr/batch-save-messages` of our presage is not needed. Left: each received message is still
+  saved in a commit of its own, synced to disk, now most of a message's 2.5 ms. Saving what a
+  batch of thirty brings together (presage's receiver opens them so, branch
+  `perf/initial-sync`), or `synchronous=NORMAL` (safe in WAL against b33p crashing, not the
+  machine). Upstream PRs for presage's `ReceiveOptions` and batched receiving. A sent picture
+  too large to send is still shrunk through a copy of itself (`resample::shrink`, each size it
+  is tried at). `ChatMessage.quote` and `.preview` boxed, as `LinkPreview.image` is (that made a message about
   25% smaller): keep it if the mock's catch-up of a 200,000-message backlog
   (`B33P_MOCK_SCALE`) saves more than a few MB. A picked message counted as it is picked (a keystroke's cost grows with
   the number picked); an upload holding its file once, not twice; what the open chat holds in memory;
