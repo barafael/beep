@@ -94,11 +94,14 @@ i-slint-backend-selector = { git = "https://github.com/barafael/slint", rev = "e
 # Pinned to branch perf/initial-sync: langis/integration and, on top, what makes catching up
 # faster (no PR yet):
 #   delivery receipts can be left to the client, `ReceiveOptions` (b33p sends its own)
-presage = { git = "https://github.com/barafael/presage", rev = "c8f01e6b7498902aea2f460067f013836877ee69" }
+#   the envelopes already received, up to thirty, opened in one session step and one store
+#        transaction (in place of one each), acknowledged together once it commits; a handled
+#        message forgotten with the next batch
+presage = { git = "https://github.com/barafael/presage", rev = "fc48f4a965527684674c39fcbb32b674b9caee18" }
 # `cdsi`: Signal's contact discovery, to find someone by phone number (presage's feature). It
 # builds BoringSSL (needs cmake and clang), which can't be linked next to OpenSSL's libcrypto, so
 # SQLCipher is built with a crypto provider in pure Rust (RustCrypto) instead: no OpenSSL at all.
-presage-store-sqlite = { git = "https://github.com/barafael/presage", rev = "c8f01e6b7498902aea2f460067f013836877ee69", features = ["cdsi"] }
+presage-store-sqlite = { git = "https://github.com/barafael/presage", rev = "fc48f4a965527684674c39fcbb32b674b9caee18", features = ["cdsi"] }
 
 # Signal's message-backup format, for the link-time history transfer. Same tag as the libsignal
 # that presage pins (see Cargo.lock), so the key and ID types are shared.
