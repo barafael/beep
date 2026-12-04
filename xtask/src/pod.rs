@@ -892,7 +892,14 @@ impl Pod {
             }
             Err(TryLockError::Error(error)) => return Err(lock(error).into()),
         }
-        change()
+        let changed = change();
+        // Let go here, not when `held` closes: a child that another thread is spawning has a
+        // copy of the descriptor until it execs, and the lock, the open file's, stays held as
+        // long as any copy is open. Unlocking lets go of it at once, whoever has a copy.
+        let unlocked = held.unlock();
+        changed?;
+        unlocked.map_err(lock)?;
+        Ok(())
     }
 
     /// Plays the pod with `clients` and `b33ps` b33ps (at least one), their images built.
