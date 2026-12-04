@@ -58,7 +58,7 @@ revision in Cargo.toml (and, for presage and libsignal-service, in testbox/presa
 and testbox/stickers/Cargo.toml; the `pins` test checks they agree). **What upstream would take
 is offered there**, in their style (short pull requests, commits and comments; `Assisted-by:`,
 not `Co-Authored-By:`, per their AGENTS.md). What only b33p needs stays a documented delta.
-Pull request states as of 2026-11-22:
+Pull request states as of 2026-11-22, and what moved by 2026-12-04 (each project's last item):
 
 - **libsignal-service-rs**, branch `langis/integration`, built by its `integration.sh`: upstream
   main with each topic branch merged in, in order (a merge done by hand kept as
@@ -92,6 +92,13 @@ Pull request states as of 2026-11-22:
   - No pull request yet, to offer: `pr/sender-key-send` (a group message in one request),
     `pr/story-list-send` (the same without a group id, for story lists), `fix/sealed-plaintext`.
   - b33p's own: `pr/custom-servers` (servers of one's own, which the test box needs).
+  - 2026-12-04: upstream main still bd40cb4. direc85 asked on #482 whether it holds #481 (it
+    does: stacked) and how it fares with gRPC (receiving stays on the websocket); its last
+    commit, the server's alerts, is now `feat/server-alerts`, a pull request of its own on top
+    (hand merge `merge/feat/server-alerts`; same code, so b33p's pin stays a6e7442, tagged
+    integration/2026-12-04-a6e744266). direc85 on #476: the duplication is #506's to remove.
+    rubdos' #471 (`repair_recipient_sessions`, approved) changes `sender.rs`: expect it to
+    conflict with `fix/session-without-current-state` and `pr/sender-key-send` when it lands.
 - **presage**, branch `langis/integration`: upstream main with our changes as one commit per
   theme, rebased by hand (not cherry-picked pull requests); Cargo.toml's comment lists each.
   - Open: #447 wait for the history archive, #448 create and change groups, #449 only real
@@ -118,9 +125,15 @@ Pull request states as of 2026-11-22:
     messages found by `ts BETWEEN` through b33p's index.
   - b33p's own unless upstream wants it: `Manager::server_alerts`, and building on our
     libsignal-service fork.
+  - 2026-12-04: upstream main still 529da9b, no reviews since. #447, #448, #476 and #499 had
+    conflicts with #384 (long messages) and #522; rebased onto 529da9b (#499's receive loop
+    module now carries #384's long-text download). Schmiddiii's open #525 (one `clear`, with a
+    test that every table is emptied) will want our tables (jobs, pinned identities) in that
+    test; #526 (a pre-key check, issue #509) touches `registered.rs`.
 - **rusqlite** (whisperfish's SQLCipher fork), branch `langis/integration` of ours:
   whisperfish/rusqlite#2 (not ours: builds on Linux arm64, ends a crash at exit) and our #3 (the
-  Rust crypto provider on Windows without OpenSSL), both open.
+  Rust crypto provider on Windows without OpenSSL), both open. 2026-12-04: no change upstream
+  (presage still pins whisperfish's `sqlcipher-custom-crypto` at 2a42b33).
 - **Slint**, branch `slint/integration-branch` of ours, built by its `integration.sh`: upstream
   master with #14823 (no animation from a value to itself), #14841 (scrollbar thumb), #14855
   (cursor blink timeout), #14721 (inline code padding), #14953 (shaping only changed paragraphs),
@@ -132,6 +145,16 @@ Pull request states as of 2026-11-22:
   covers StyledText and content widths), so rebase it onto that as a follow-up; #14721 asks on
   the PR whether a U+FFFC under each in-flow inline box (which parley 0.13 needs) is sane. #13985 (selecting text) landed. Back to a
   release once one carries these.
+  - 2026-12-04: #14823 merged (2026-11-23), its line gone from `integration.sh`; #14841 rebased
+    onto master without its commits, #14855 rebased (master's `access` parameter). Upstream's
+    #15002 (properties declared before callbacks) conflicted with edualc's `language` and
+    `line-height-factor`: master merged into `merge/edualc-text` by hand, then that into
+    `merge/incremental-text-shaping`. Added our #15332 (the application's accent color on the
+    Palette). Rebuilt on master 6ae594b85 as 71bff044; the old tip is
+    integration/2026-12-04-e1185c98db6. Then 7ac9b552, with #14855's test sending redo as
+    Windows takes it (Ctrl+Y); only the test changed, so b33p stays on 71bff044 (tagged
+    integration/2026-12-04-71bff044abf). #14721: ogoffart's "CI failing" was the embed-assets
+    reference, fixed by 05af4efc9.
 
 Contact discovery brings BoringSSL, so SQLCipher uses a crypto provider in Rust and nothing links
 OpenSSL (CI checks both). On Windows arm64, BoringSSL is built with Ninja and clang-cl.
