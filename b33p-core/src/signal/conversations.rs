@@ -516,6 +516,27 @@ pub(super) async fn accepted(ctx: &Ports, id: &ConversationId, settings_read: bo
     }
 }
 
+/// Whether a chat is blocked, and whether it may be told its messages arrived ([`accepted`]),
+/// read once for the several decisions an incoming message makes.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Standing {
+    pub(super) blocked: bool,
+    pub(super) accepted: bool,
+}
+
+/// `id`'s [`Standing`]: [`is_blocked`] and [`accepted`] in one read of its settings, and the
+/// storage service's version only when that decides.
+pub(super) async fn standing(ctx: &Ports, id: &ConversationId, settings_read: bool) -> Standing {
+    let settings = ctx.tables.settings(id).await.ok().flatten();
+    let blocked = settings.as_ref().is_some_and(|s| s.blocked);
+    let accepted_here = settings.is_some_and(|s| s.accepted);
+    // As `accepted`: once the phone's settings are read, a chat is a message request only if
+    // they say who was accepted (a storage version) and it isn't among them.
+    let accepted =
+        accepted_here || (settings_read && ctx.tables.storage_version().await.unwrap_or(0) == 0);
+    Standing { blocked, accepted }
+}
+
 /// Whether `id` is a message request not answered yet. Only known once the phone's settings
 /// (which say who was accepted) have been read.
 pub(super) async fn is_unanswered_request(ctx: &Ports, id: &ConversationId) -> bool {
@@ -810,6 +831,55 @@ mod tests {
                 .await
                 .unwrap();
             assert!(accepted(&ctx, &bob, true).await);
+            ctx.tables.close().await;
+        });
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A chat's [`Standing`], read at once, says what [`is_blocked`] and [`accepted`] say on
+    /// their own: with no settings, accepted, blocked; before and after the phone's settings
+    /// are read, and before and after the storage service has a version.
+    #[test]
+    fn standing_agrees_with_blocked_and_accepted() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().to_path_buf();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let options = SqliteConnectOptions::new()
+                .filename(dir.join("local.db3"))
+                .create_if_missing(true);
+            let (ctx, _ui) = Ctx::for_tests(LocalStore::open(options).await.unwrap()).await;
+            let (ann, bob, cy) = (
+                ConversationId::contact("ann"),
+                ConversationId::contact("bob"),
+                ConversationId::contact("cy"),
+            );
+            ctx.tables
+                .update(&ann, |s| s.accepted = true)
+                .await
+                .unwrap();
+            ctx.tables.update(&cy, |s| s.blocked = true).await.unwrap();
+            let agree = async |version: &str| {
+                for id in [&ann, &bob, &cy] {
+                    for read in [false, true] {
+                        let standing = standing(&ctx, id, read).await;
+                        assert_eq!(
+                            (standing.blocked, standing.accepted),
+                            (is_blocked(&ctx, id).await, accepted(&ctx, id, read).await),
+                            "{id:?}, settings read {read}, {version}"
+                        );
+                    }
+                }
+            };
+            agree("no storage version").await;
+            ctx.tables
+                .take_remote(&HashMap::new(), 1, |_, _, _| Vec::new())
+                .await
+                .unwrap();
+            agree("storage version 1").await;
             ctx.tables.close().await;
         });
         std::fs::remove_dir_all(&dir).unwrap();

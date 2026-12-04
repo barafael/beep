@@ -35,8 +35,8 @@ use super::{
     Ctx, Mgr,
     avatars::send_group_avatar,
     conversations::{
-        Names, accepted, conversation_id, e164_of, ensure_conversation, is_blocked, own_id,
-        sender_name, thread_of, wrote_to,
+        Names, conversation_id, e164_of, ensure_conversation, is_blocked, own_id, sender_name,
+        standing, thread_of, wrote_to,
     },
     groups::{
         accept_from_trusted, forget_membership, is_announcement, is_member, lets_us_in,
@@ -867,21 +867,23 @@ async fn handle_content(
             send_group_avatar(manager.clone(), ctx, key).await;
         }
     }
+    // Read before the await: a `Ref` held across it blocks `send_replace` in `follow_storage`,
+    // and with it this thread, for good.
+    let storage_read = *ctx.storage_read.borrow();
+    // Once, for what follows: nothing below blocks or accepts the chat before it is used.
+    let standing = standing(ctx, &id, storage_read).await;
     // Nothing new from blocked chats (what we send from another device still counts).
-    if !is_outgoing(manager, content) && is_blocked(ctx, &id).await {
+    if !is_outgoing(manager, content) && standing.blocked {
         return true;
     }
     // As Signal's clients: a delivery receipt for each message (a reaction, an edit, a delete
     // too) that came by sealed sender, which is when `needs_receipt` is set. It names the
     // envelope's timestamp, which for an edit is the edit's own. Not to an unanswered message
     // request: as with read receipts, a stranger isn't told the message arrived.
-    // Read before the await: a `Ref` held across it blocks `send_replace` in `follow_storage`,
-    // and with it this thread, for good.
-    let storage_read = *ctx.storage_read.borrow();
     if content.metadata.needs_receipt
         && !is_outgoing(manager, content)
         && data_of(content).is_some()
-        && accepted(ctx, &id, storage_read).await
+        && standing.accepted
     {
         receipts.owe(content.metadata.sender, stored_at(content));
     }
@@ -972,7 +974,7 @@ async fn handle_content(
         return true;
     };
     // Not for a stranger's message request: as with receipts, nothing tells them it came.
-    let prefetching = outgoing || accepted(ctx, &id, storage_read).await;
+    let prefetching = outgoing || standing.accepted;
     // An edit's time names the message it edits, not one of its own.
     if outgoing && !edit {
         // Written from another device of ours: as when written here (`send.rs`), that accepts
