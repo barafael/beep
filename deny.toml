@@ -51,6 +51,9 @@ wildcards = "allow"
 unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+# TODO: take slint-ui/glutin out again once Slint is back on glutin from crates.io, which it wants
+# before its next release (slint-ui/slint#15471): its winit 0.31 beta needs an unreleased glutin.
+allow-git = ["https://github.com/slint-ui/glutin"]
 
 [sources.allow-org]
 github = ["barafael", "signalapp"]
