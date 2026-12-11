@@ -763,6 +763,7 @@ fn perform(shared: &Rc<Shared>, action: Action) -> Result<bool, AgentError> {
         }
         Action::SetSettings(SettingsChange {
             theme,
+            accent,
             text_size,
             animations,
             show_avatars,
@@ -779,6 +780,9 @@ fn perform(shared: &Rc<Shared>, action: Action) -> Result<bool, AgentError> {
             let mut settings = shared.settings.borrow().clone();
             if let Some(value) = theme {
                 settings.theme = value.into();
+            }
+            if let Some(value) = accent {
+                settings.accent = value.into();
             }
             if let Some(value) = text_size {
                 settings.text_size = value.into();
@@ -1151,6 +1155,7 @@ fn snapshot(chat: &ChatState, settings: &Settings, window: Option<&ui::Window>) 
         }),
         settings: SettingsSnapshot {
             theme: settings.theme.into(),
+            accent: settings.accent.into(),
             text_size: settings.text_size.into(),
             animations: settings.animations.into(),
             show_avatars: settings.show_avatars,

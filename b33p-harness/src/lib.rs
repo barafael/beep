@@ -136,6 +136,21 @@ pub enum Theme {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+pub enum Accent {
+    System,
+    Blue,
+    Teal,
+    Green,
+    Yellow,
+    Orange,
+    Red,
+    Pink,
+    Purple,
+    Slate,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum TextSize {
     Small,
     Default,
@@ -184,6 +199,10 @@ mod core_enums {
     }
 
     same_variants!(b33p_core::settings::Theme => Theme: System, Light, Dark);
+    same_variants!(
+        b33p_core::settings::Accent => Accent:
+            System, Blue, Teal, Green, Yellow, Orange, Red, Pink, Purple, Slate
+    );
     same_variants!(b33p_core::settings::TextSize => TextSize: Small, Default, Large);
     same_variants!(b33p_core::settings::Animations => Animations: System, On, Off);
     same_variants!(
@@ -554,6 +573,7 @@ pub enum Action {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct SettingsChange {
     pub theme: Option<Theme>,
+    pub accent: Option<Accent>,
     pub text_size: Option<TextSize>,
     pub animations: Option<Animations>,
     pub show_avatars: Option<bool>,
@@ -920,6 +940,7 @@ pub struct AttachmentSnapshot {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SettingsSnapshot {
     pub theme: Theme,
+    pub accent: Accent,
     pub text_size: TextSize,
     pub animations: Animations,
     pub show_avatars: bool,

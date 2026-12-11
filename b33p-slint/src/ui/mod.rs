@@ -3,7 +3,7 @@
 
 use std::rc::Rc;
 
-use b33p_core::settings::{Animations, NotificationContent, Settings, TextSize, Theme};
+use b33p_core::settings::{Accent, Animations, NotificationContent, Settings, TextSize, Theme};
 use b33p_core::state::{
     self, AttachmentState, ChatState, Connection, ConversationView, MessageView, MessagesUpdate,
     SaveState, Update,
@@ -355,6 +355,7 @@ impl Window {
 fn show_settings(window: &AppWindow, settings: &Settings) {
     let prefs = window.global::<Prefs>();
     prefs.set_theme(index_of(Theme::ALL, settings.theme));
+    prefs.set_accent(index_of(Accent::ALL, settings.accent));
     prefs.set_text_size(index_of(TextSize::ALL, settings.text_size));
     prefs.set_animations(index_of(Animations::ALL, settings.animations));
     prefs.set_show_avatars(settings.show_avatars);
@@ -386,6 +387,7 @@ fn read_settings(window: &AppWindow, current: &Settings) -> Settings {
     let prefs = window.global::<Prefs>();
     Settings {
         theme: at_index(Theme::ALL, prefs.get_theme()),
+        accent: at_index(Accent::ALL, prefs.get_accent()),
         animations: at_index(Animations::ALL, prefs.get_animations()),
         text_size: at_index(TextSize::ALL, prefs.get_text_size()),
         show_avatars: prefs.get_show_avatars(),

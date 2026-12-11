@@ -91,6 +91,9 @@ The release workflow takes a version's notes from here (the section headed with 
   chat list.
 - One look throughout: the same colours, text sizes, corners, spacing, shadows and motion
   everywhere, from one place (`ui/theme.slint`), following the desktop's colours as before.
+- An accent colour of one's own (Settings → Appearance): the desktop's, or one of nine (blue,
+  teal, green, yellow, orange, red, pink, purple, slate) for one's messages, selections,
+  badges, links and buttons. Switches and spinners keep the desktop's.
 - Icons instead of text symbols (play, pause, timer, verified, files), panels with a back
   arrow, banners with an icon, a b33p mark on the start-up screens.
 - Chat previews of a photo, video, voice message, file or sticker, and changes of the

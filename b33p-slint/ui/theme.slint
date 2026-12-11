@@ -47,8 +47,29 @@ export global Theme {
     out property <color> hover: Palette.foreground.with-alpha(0.06);
     out property <color> pressed: Palette.foreground.with-alpha(self.fill);
     out property <color> subtle: Palette.foreground.with-alpha(0.025);
-    out property <color> selected: Palette.accent-background.with-alpha(0.18);
-    out property <color> accent: Palette.accent-background;
+    out property <color> selected: self.accent.with-alpha(0.18);
+    // The accent: the style's, or one the user chose (Settings → Accent colour).
+    out property <color> accent: self.accent-choice > 0 && self.accent-choice <= self.accents.length
+        ? self.accents[self.accent-choice - 1] : self.system-accent;
+    // The chosen accent, in the order of `Accent::ALL` in b33p-core: 0 for the style's, then
+    // one of `accents`.
+    in-out property <int> accent-choice;
+    out property <color> system-accent: Palette.accent-background;
+    // The accents to choose from: GNOME's, made to carry white text and to read on light and
+    // dark backgrounds alike.
+    out property <[color]> accents: [
+        #3584e4, // blue
+        #2190a4, // teal
+        #3a944a, // green
+        #c88800, // yellow
+        #ed5b00, // orange
+        #e62d42, // red
+        #d56199, // pink
+        #9141ac, // purple
+        #6f8396, // slate
+    ];
+    // Their names, for screen readers and tooltips.
+    out property <[string]> accent-names: ["Blue", "Teal", "Green", "Yellow", "Orange", "Red", "Pink", "Purple", "Slate"];
     // Lines between areas.
     out property <color> divider: Palette.border;
 
@@ -84,12 +105,12 @@ export global Theme {
     out property <color> danger-text: self.dark ? #ff7a8e : #c4314b;
 
     // Message bubbles. Ours are darkened so white text reads even on a light accent (Breeze's
-    // dark scheme).
-    out property <color> bubble-outgoing: Palette.accent-background.darker(0.35);
+    // dark scheme, yellow).
+    out property <color> bubble-outgoing: self.accent.darker(0.35);
     out property <color> bubble-outgoing-text: white;
     out property <color> bubble-incoming: Palette.alternate-background;
     out property <color> bubble-incoming-text: Palette.alternate-foreground;
-    out property <color> highlight: Palette.accent-background.brighter(0.6);
+    out property <color> highlight: self.accent.brighter(0.6);
 
     // Text sizes, in `rem` (a global can't say rem itself, since the text size is the window's):
     // `font-size: 1rem * Theme.caption`. The text components in `widgets.slint` do this.

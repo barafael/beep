@@ -68,6 +68,25 @@ impl TextSize {
 }
 
 choice! {
+    /// The colour of what stands out: one's own messages, buttons, selections, links. The
+    /// colours are the UI's (`Theme.accents` in b33p-slint), in this order after `System`.
+    pub enum Accent {
+        /// The desktop style's.
+        #[default]
+        System = "system",
+        Blue = "blue",
+        Teal = "teal",
+        Green = "green",
+        Yellow = "yellow",
+        Orange = "orange",
+        Red = "red",
+        Pink = "pink",
+        Purple = "purple",
+        Slate = "slate",
+    }
+}
+
+choice! {
     /// Whether the UI animates its changes (fades, slides).
     pub enum Animations {
         /// As the desktop says: off when it asks for reduced motion.
@@ -103,6 +122,7 @@ choice! {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settings {
     pub theme: Theme,
+    pub accent: Accent,
     pub text_size: TextSize,
     pub animations: Animations,
     /// Show profile and group pictures rather than only initials.
@@ -137,6 +157,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             theme: Theme::default(),
+            accent: Accent::default(),
             text_size: TextSize::default(),
             animations: Animations::default(),
             show_avatars: true,
@@ -255,6 +276,7 @@ impl Settings {
             let flag = value.trim().parse::<bool>().ok();
             match (key.trim(), value.trim()) {
                 ("theme", value) => set(&mut settings.theme, Theme::from_key(value)),
+                ("accent", value) => set(&mut settings.accent, Accent::from_key(value)),
                 ("text_size", value) => set(&mut settings.text_size, TextSize::from_key(value)),
                 ("animations", value) => set(&mut settings.animations, Animations::from_key(value)),
                 ("show_avatars", _) => set(&mut settings.show_avatars, flag),
@@ -292,12 +314,13 @@ impl Settings {
 
     fn to_text(&self) -> String {
         format!(
-            "theme = {}\ntext_size = {}\nanimations = {}\nshow_avatars = {}\nnotifications = {}\n\
+            "theme = {}\naccent = {}\ntext_size = {}\nanimations = {}\nshow_avatars = {}\nnotifications = {}\n\
              notification_content = {}\nshow_activity = {}\nshow_calendar = {}\n\
              close_to_tray = {}\nscreen_security = {}\ncheck_updates = {}\n\
              read_receipts = {}\ntyping_indicators = {}\nlink_previews = {}\nsync_to_phone = {}\n\
              high_quality_pictures = {}\n",
             self.theme.key(),
+            self.accent.key(),
             self.text_size.key(),
             self.animations.key(),
             self.show_avatars,
@@ -396,6 +419,7 @@ mod tests {
     fn round_trips() {
         let settings = Settings {
             theme: Theme::Dark,
+            accent: Accent::Purple,
             text_size: TextSize::Large,
             animations: Animations::Off,
             show_avatars: false,
@@ -456,6 +480,9 @@ mod tests {
     fn enum_keys_round_trip() {
         for &theme in Theme::ALL {
             assert_eq!(Theme::from_key(theme.key()), Some(theme));
+        }
+        for &accent in Accent::ALL {
+            assert_eq!(Accent::from_key(accent.key()), Some(accent));
         }
         for &text_size in TextSize::ALL {
             assert_eq!(TextSize::from_key(text_size.key()), Some(text_size));

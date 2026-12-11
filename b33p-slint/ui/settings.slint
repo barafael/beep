@@ -1,9 +1,51 @@
 import { Button, ComboBox, LineEdit, ScrollView } from "std-widgets.slint";
-import { Theme } from "theme.slint";
-import { PanelHeader, SectionTitle, SettingRow, SwitchRow } from "widgets.slint";
+import { Motion, Theme } from "theme.slint";
+import { Hint, Icon, PanelHeader, SectionTitle, SettingRow, SwitchRow } from "widgets.slint";
+
+// One colour to choose as the accent: a dot, ringed and checked while chosen, named in its
+// tooltip.
+component AccentSwatch inherits Rectangle {
+    in property <color> colour;
+    in property <string> label;
+    in property <bool> selected;
+    callback clicked;
+    accessible-role: radio-button;
+    accessible-label: root.label;
+    accessible-checkable: true;
+    accessible-checked: root.selected;
+    accessible-action-default => { root.clicked(); }
+    width: 24px;
+    height: self.width;
+    border-radius: self.height / 2;
+    border-width: 2px;
+    border-color: root.selected ? root.colour : touch.has-hover ? Theme.divider : transparent;
+    animate border-color { duration: Motion.fast; easing: ease-out; }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+        if self.has-hover: Tooltip {
+            text: @markdown("\{root.label}");
+        }
+    }
+    Rectangle {
+        x: 3px;
+        y: 3px;
+        width: parent.width - 6px;
+        height: self.width;
+        border-radius: self.height / 2;
+        background: root.colour;
+        if root.selected: Icon {
+            source: @image-url("@lucide/check.svg");
+            tint: Theme.on-accent;
+            width: 12px;
+        }
+    }
+}
 
 export component SettingsPage inherits Rectangle {
     in-out property <int> theme;
+    // In the order of `Accent::ALL`: 0 for the desktop's, then `Theme.accents`.
+    in-out property <int> accent;
     in-out property <int> text-size;
     // In the order of `Animations::ALL`.
     in-out property <int> animations;
@@ -46,6 +88,11 @@ export component SettingsPage inherits Rectangle {
     callback open-url(string);
     callback open-log-folder;
 
+    function pick-accent(choice: int) {
+        root.accent = choice;
+        root.changed-settings();
+    }
+
     // Shown only while open, so this runs each time it opens.
     init => { root.opened(); }
 
@@ -79,6 +126,33 @@ export component SettingsPage inherits Rectangle {
                             model: ["System", "Light", "Dark"];
                             current-index <=> root.theme;
                             selected => { root.changed-settings(); }
+                        }
+                    }
+                    // Swatches under the label rather than beside it: they need more room
+                    // than the column of controls has.
+                    VerticalLayout {
+                        spacing: Theme.space-s;
+                        VerticalLayout {
+                            Text { text: "Accent colour"; color: Theme.text; }
+                            Hint { text: "For your messages, buttons and what is selected. The first is your desktop's."; }
+                        }
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: Theme.space-xs;
+                            accessible-role: radio-group;
+                            accessible-label: "Accent colour";
+                            AccentSwatch {
+                                colour: Theme.system-accent;
+                                label: "System";
+                                selected: root.accent == 0;
+                                clicked => { root.pick-accent(0); }
+                            }
+                            for colour[i] in Theme.accents: AccentSwatch {
+                                colour: colour;
+                                label: Theme.accent-names[i];
+                                selected: root.accent == i + 1;
+                                clicked => { root.pick-accent(i + 1); }
+                            }
                         }
                     }
                     SettingRow {
