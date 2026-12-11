@@ -10,9 +10,9 @@
 //! The Caps Lock half of that change isn't needed: Slint compares shortcuts in lower case.
 
 use slint::ComponentHandle;
-use slint::winit_030::winit::event::WindowEvent;
-use slint::winit_030::winit::keyboard::{Key, KeyCode, ModifiersState, NamedKey, PhysicalKey};
-use slint::winit_030::{EventResult, WinitWindowAccessor};
+use slint::winit_031::winit::event::WindowEvent;
+use slint::winit_031::winit::keyboard::{Key, KeyCode, ModifiersState, NamedKey, PhysicalKey};
+use slint::winit_031::{EventResult, WinitWindowAccessor};
 
 use crate::generated::{AppWindow, Motion};
 

@@ -86,7 +86,7 @@ signal-hook = "0.4"
 # capture (`capture.rs`).
 [target.'cfg(windows)'.dependencies]
 # The winit hook for Ctrl shortcuts during IME composition (`keys.rs`).
-slint = { workspace = true, features = ["raw-window-handle-06", "unstable-winit-030"] }
+slint = { workspace = true, features = ["raw-window-handle-06", "unstable-winit-031"] }
 # The version Slint's `raw-window-handle-06` hands out.
 raw-window-handle = "0.6"
 windows = { version = "0.62", features = [
