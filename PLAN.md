@@ -156,7 +156,7 @@ Pull request states as of 2026-11-22, and what moved by 2026-12-04 (each project
     integration/2026-12-04-71bff044abf). #14721: ogoffart's "CI failing" was the embed-assets
     reference, fixed by 05af4efc9.
   - 2026-12-11: #14742, #14953 and #15332 merged, their lines gone from `integration.sh`; #14721
-    merged with master past them. Rebuilt on master 2404a70f6 as 3c0bee56. Master is on winit
+    merged with master past them. Rebuilt on master 5efc5ab12 as d846ef23. Master is on winit
     0.31.0-beta.5 since #15464, hence `unstable-winit-031` (`keys.rs`), and turned AccessKit off,
     as `accesskit_winit` takes only winit 0.30: our topic `accesskit-xplat` brings it back with
     `accesskit_xplat`. **Revisit once winit 0.31 is released**: drop that topic when upstream is

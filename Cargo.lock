@@ -4,9 +4,9 @@ version = 4
 
 [[package]]
 name = "ab_glyph"
-version = "0.2.32"
+version = "0.2.33"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "01c0457472c38ea5bd1c3b5ada5e368271cb550be7a4ca4a0b4634e9913f6cc2"
+checksum = "b197ad61b81eb8cd7e6feaab2e6c3bbca6c3a6f0ab37555c193658a7ff2bffe9"
 dependencies = [
  "ab_glyph_rasterizer",
  "owned_ttf_parser",
@@ -1548,7 +1548,7 @@ dependencies = [
 [[package]]
 name = "const-field-offset"
 version = "0.2.1"
-source = "git+https://github.com/barafael/slint?rev=3c0bee56b3ea2e99759d5d5dbbd54524207e1e61#3c0bee56b3ea2e99759d5d5dbbd54524207e1e61"
+source = "git+https://github.com/barafael/slint?rev=d846ef231b18d2f5ab8b9566365ed616974ffe39#d846ef231b18d2f5ab8b9566365ed616974ffe39"
 dependencies = [
  "const-field-offset-macro",
  "field-offset",
@@ -1557,7 +1557,7 @@ dependencies = [
 [[package]]
 name = "const-field-offset-macro"
 version = "0.2.1"
-source = "git+https://github.com/barafael/slint?rev=3c0bee56b3ea2e99759d5d5dbbd54524207e1e61#3c0bee56b3ea2e99759d5d5dbbd54524207e1e61"
+source = "git+https://github.com/barafael/slint?rev=d846ef231b18d2f5ab8b9566365ed616974ffe39#d846ef231b18d2f5ab8b9566365ed616974ffe39"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -3430,7 +3430,7 @@ dependencies = [
 [[package]]
 name = "i-slint-backend-linuxkms"
 version = "1.20.0"
-source = "git+https://github.com/barafael/slint?rev=3c0bee56b3ea2e99759d5d5dbbd54524207e1e61#3c0bee56b3ea2e99759d5d5dbbd54524207e1e61"
+source = "git+https://github.com/barafael/slint?rev=d846ef231b18d2f5ab8b9566365ed616974ffe39#d846ef231b18d2f5ab8b9566365ed616974ffe39"
 dependencies = [
  "ash",
  "calloop",
@@ -3458,7 +3458,7 @@ dependencies = [
 [[package]]
 name = "i-slint-backend-selector"
 version = "1.20.0"
-source = "git+https://github.com/barafael/slint?rev=3c0bee56b3ea2e99759d5d5dbbd54524207e1e61#3c0bee56b3ea2e99759d5d5dbbd54524207e1e61"
+source = "git+https://github.com/barafael/slint?rev=d846ef231b18d2f5ab8b9566365ed616974ffe39#d846ef231b18d2f5ab8b9566365ed616974ffe39"
 dependencies = [
  "cfg_aliases",
  "i-slint-backend-linuxkms",
@@ -3473,7 +3473,7 @@ dependencies = [
 [[package]]
 name = "i-slint-backend-testing"
 version = "1.20.0"
-source = "git+https://github.com/barafael/slint?rev=3c0bee56b3ea2e99759d5d5dbbd54524207e1e61#3c0bee56b3ea2e99759d5d5dbbd54524207e1e61"
+source = "git+https://github.com/barafael/slint?rev=d846ef231b18d2f5ab8b9566365ed616974ffe39#d846ef231b18d2f5ab8b9566365ed616974ffe39"
 dependencies = [
  "cfg_aliases",
  "i-slint-common",
@@ -3484,7 +3484,7 @@ dependencies = [
 [[package]]
 name = "i-slint-backend-winit"
 version = "1.20.0"
-source = "git+https://github.com/barafael/slint?rev=3c0bee56b3ea2e99759d5d5dbbd54524207e1e61#3c0bee56b3ea2e99759d5d5dbbd54524207e1e61"
+source = "git+https://github.com/barafael/slint?rev=d846ef231b18d2f5ab8b9566365ed616974ffe39#d846ef231b18d2f5ab8b9566365ed616974ffe39"
 dependencies = [
  "accesskit",
  "accesskit_xplat",
@@ -3530,7 +3530,7 @@ dependencies = [
 [[package]]
 name = "i-slint-common"
 version = "1.20.0"
-source = "git+https://github.com/barafael/slint?rev=3c0bee56b3ea2e99759d5d5dbbd54524207e1e61#3c0bee56b3ea2e99759d5d5dbbd54524207e1e61"
+source = "git+https://github.com/barafael/slint?rev=d846ef231b18d2f5ab8b9566365ed616974ffe39#d846ef231b18d2f5ab8b9566365ed616974ffe39"
 dependencies = [
  "derive_more",
  "euclid",
@@ -3549,7 +3549,7 @@ dependencies = [
 [[package]]
 name = "i-slint-compiler"
 version = "1.20.0"
-source = "git+https://github.com/barafael/slint?rev=3c0bee56b3ea2e99759d5d5dbbd54524207e1e61#3c0bee56b3ea2e99759d5d5dbbd54524207e1e61"
+source = "git+https://github.com/barafael/slint?rev=d846ef231b18d2f5ab8b9566365ed616974ffe39#d846ef231b18d2f5ab8b9566365ed616974ffe39"
 dependencies = [
  "annotate-snippets",
  "by_address",
@@ -3587,7 +3587,7 @@ dependencies = [
 [[package]]
 name = "i-slint-core"
 version = "1.20.0"
-source = "git+https://github.com/barafael/slint?rev=3c0bee56b3ea2e99759d5d5dbbd54524207e1e61#3c0bee56b3ea2e99759d5d5dbbd54524207e1e61"
+source = "git+https://github.com/barafael/slint?rev=d846ef231b18d2f5ab8b9566365ed616974ffe39#d846ef231b18d2f5ab8b9566365ed616974ffe39"
 dependencies = [
  "accesskit",
  "async-channel",
@@ -3640,7 +3640,7 @@ dependencies = [
 [[package]]
 name = "i-slint-core-macros"
 version = "1.20.0"
-source = "git+https://github.com/barafael/slint?rev=3c0bee56b3ea2e99759d5d5dbbd54524207e1e61#3c0bee56b3ea2e99759d5d5dbbd54524207e1e61"
+source = "git+https://github.com/barafael/slint?rev=d846ef231b18d2f5ab8b9566365ed616974ffe39#d846ef231b18d2f5ab8b9566365ed616974ffe39"
 dependencies = [
  "quote",
  "serde_json",
@@ -3650,7 +3650,7 @@ dependencies = [
 [[package]]
 name = "i-slint-renderer-femtovg"
 version = "1.20.0"
-source = "git+https://github.com/barafael/slint?rev=3c0bee56b3ea2e99759d5d5dbbd54524207e1e61#3c0bee56b3ea2e99759d5d5dbbd54524207e1e61"
+source = "git+https://github.com/barafael/slint?rev=d846ef231b18d2f5ab8b9566365ed616974ffe39#d846ef231b18d2f5ab8b9566365ed616974ffe39"
 dependencies = [
  "const-field-offset",
  "femtovg",
@@ -3669,7 +3669,7 @@ dependencies = [
 [[package]]
 name = "i-slint-renderer-skia"
 version = "1.20.0"
-source = "git+https://github.com/barafael/slint?rev=3c0bee56b3ea2e99759d5d5dbbd54524207e1e61#3c0bee56b3ea2e99759d5d5dbbd54524207e1e61"
+source = "git+https://github.com/barafael/slint?rev=d846ef231b18d2f5ab8b9566365ed616974ffe39#d846ef231b18d2f5ab8b9566365ed616974ffe39"
 dependencies = [
  "bytemuck",
  "cfg_aliases",
@@ -3704,7 +3704,7 @@ dependencies = [
 [[package]]
 name = "i-slint-renderer-software"
 version = "1.20.0"
-source = "git+https://github.com/barafael/slint?rev=3c0bee56b3ea2e99759d5d5dbbd54524207e1e61#3c0bee56b3ea2e99759d5d5dbbd54524207e1e61"
+source = "git+https://github.com/barafael/slint?rev=d846ef231b18d2f5ab8b9566365ed616974ffe39#d846ef231b18d2f5ab8b9566365ed616974ffe39"
 dependencies = [
  "bytemuck",
  "clru",
@@ -8045,7 +8045,7 @@ checksum = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5"
 [[package]]
 name = "slint"
 version = "1.20.0"
-source = "git+https://github.com/barafael/slint?rev=3c0bee56b3ea2e99759d5d5dbbd54524207e1e61#3c0bee56b3ea2e99759d5d5dbbd54524207e1e61"
+source = "git+https://github.com/barafael/slint?rev=d846ef231b18d2f5ab8b9566365ed616974ffe39#d846ef231b18d2f5ab8b9566365ed616974ffe39"
 dependencies = [
  "const-field-offset",
  "i-slint-backend-linuxkms",
@@ -8066,7 +8066,7 @@ dependencies = [
 [[package]]
 name = "slint-build"
 version = "1.20.0"
-source = "git+https://github.com/barafael/slint?rev=3c0bee56b3ea2e99759d5d5dbbd54524207e1e61#3c0bee56b3ea2e99759d5d5dbbd54524207e1e61"
+source = "git+https://github.com/barafael/slint?rev=d846ef231b18d2f5ab8b9566365ed616974ffe39#d846ef231b18d2f5ab8b9566365ed616974ffe39"
 dependencies = [
  "derive_more",
  "fontique",
@@ -8077,7 +8077,7 @@ dependencies = [
 [[package]]
 name = "slint-macros"
 version = "1.20.0"
-source = "git+https://github.com/barafael/slint?rev=3c0bee56b3ea2e99759d5d5dbbd54524207e1e61#3c0bee56b3ea2e99759d5d5dbbd54524207e1e61"
+source = "git+https://github.com/barafael/slint?rev=d846ef231b18d2f5ab8b9566365ed616974ffe39#d846ef231b18d2f5ab8b9566365ed616974ffe39"
 dependencies = [
  "i-slint-compiler",
  "proc-macro2",
@@ -9770,7 +9770,7 @@ dependencies = [
 [[package]]
 name = "vtable"
 version = "0.5.2"
-source = "git+https://github.com/barafael/slint?rev=3c0bee56b3ea2e99759d5d5dbbd54524207e1e61#3c0bee56b3ea2e99759d5d5dbbd54524207e1e61"
+source = "git+https://github.com/barafael/slint?rev=d846ef231b18d2f5ab8b9566365ed616974ffe39#d846ef231b18d2f5ab8b9566365ed616974ffe39"
 dependencies = [
  "const-field-offset",
  "portable-atomic",
@@ -9781,7 +9781,7 @@ dependencies = [
 [[package]]
 name = "vtable-macro"
 version = "0.5.2"
-source = "git+https://github.com/barafael/slint?rev=3c0bee56b3ea2e99759d5d5dbbd54524207e1e61#3c0bee56b3ea2e99759d5d5dbbd54524207e1e61"
+source = "git+https://github.com/barafael/slint?rev=d846ef231b18d2f5ab8b9566365ed616974ffe39#d846ef231b18d2f5ab8b9566365ed616974ffe39"
 dependencies = [
  "proc-macro2",
  "quote",
