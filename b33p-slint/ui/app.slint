@@ -1,4 +1,4 @@
-import { Button, ComboBox, LineEdit, ListView, Palette, ScrollView, Spinner } from "std-widgets.slint";
+import { Button, ComboBox, LineEdit, ListView, ScrollView, Spinner } from "std-widgets.slint";
 import { Motion, Theme } from "theme.slint";
 import { EmojiPicker } from "emoji.slint";
 import { ActivityItem, AttachmentItem, CalendarYear, CandidateItem, ConversationItem, MemberItem, MessageItem, RequestAnswer, RingItem, Screen, SearchResult, SharedItem, StickerRow, StoryItem, Confirm } from "types.slint";
@@ -65,9 +65,7 @@ export component AppWindow inherits Window {
     property <float> font-scale: Prefs.font-scale;
 
     function apply-settings() {
-        Palette.color-scheme = Prefs.theme == 1 ? ColorScheme.light
-            : Prefs.theme == 2 ? ColorScheme.dark : ColorScheme.unknown;
-        Theme.accent-choice = Prefs.accent;
+        Theme.apply-palette(Prefs.theme, Prefs.accent);
         root.default-font-size = root.platform-font-size * Prefs.font-scale;
     }
     init => {
@@ -96,6 +94,9 @@ export component AppWindow inherits Window {
     callback shortcut(string, bool, bool, bool) -> bool;
     // The style's accent color, for text Rust formats, e.g. what a search found.
     out property <color> accent: Theme.accent;
+    // Exposed for UI tests verifying `Palette.accent-color` and the "System" swatch stay in step.
+    out property <color> palette-accent: Theme.palette-accent;
+    out property <color> system-accent: Theme.system-accent;
 
     // Copies through a text input, the way Slint reaches the clipboard.
     clipboard := TextInput { visible: false; width: 0; height: 0; }

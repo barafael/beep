@@ -50,11 +50,28 @@ export global Theme {
     out property <color> selected: self.accent.with-alpha(0.18);
     // The accent: the style's, or one the user chose (Settings → Accent colour).
     out property <color> accent: self.accent-choice > 0 && self.accent-choice <= self.accents.length
-        ? self.accents[self.accent-choice - 1] : self.system-accent;
+        ? self.accents[self.accent-choice - 1] : Palette.accent-background;
     // The chosen accent, in the order of `Accent::ALL` in b33p-core: 0 for the style's, then
     // one of `accents`.
     in-out property <int> accent-choice;
-    out property <color> system-accent: Palette.accent-background;
+    // The desktop's accent, saved while `Palette.accent-color` is unset so the "System" swatch
+    // keeps showing it after another colour is chosen.
+    in-out property <color> system-accent;
+    // The style's current accent background (after `Palette.accent-color`), for tests checking
+    // that std-widgets (switches, spinners, selections) follow the chosen accent.
+    out property <color> palette-accent: Palette.accent-background;
+
+    // Applies the chosen colour scheme (`theme`: 0 = system, 1 = light, 2 = dark) and accent
+    // (`accent`: 0 = system, else 1-based into `accents`) to Slint's `Palette` and `Theme`.
+    public function apply-palette(theme: int, accent: int) {
+        Palette.color-scheme = theme == 1 ? ColorScheme.light
+            : theme == 2 ? ColorScheme.dark : ColorScheme.unknown;
+        Palette.accent-color = transparent;
+        self.system-accent = Palette.accent-background;
+        self.accent-choice = accent;
+        Palette.accent-color = accent > 0 && accent <= self.accents.length
+            ? self.accents[accent - 1] : transparent;
+    }
     // The accents to choose from: GNOME's, made to carry white text and to read on light and
     // dark backgrounds alike.
     out property <[color]> accents: [

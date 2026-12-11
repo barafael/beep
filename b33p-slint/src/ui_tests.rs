@@ -1613,12 +1613,15 @@ fn the_accent_colour_is_picked_from_swatches() {
     prefs.set_settings_open(true);
     settle(&window);
     let system = window.get_accent();
+    let system_palette = window.get_palette_accent();
+    assert_eq!(window.get_system_accent(), system);
     let changes = Rc::new(Cell::new(0));
     prefs.on_settings_changed({
         let changes = changes.clone();
         move || changes.set(changes.get() + 1)
     });
     let mut colours = vec![system];
+    let mut palette_colours = vec![system_palette];
     for (index, accent) in Accent::ALL.iter().enumerate() {
         let name = format!("{accent:?}");
         let swatch = control(&window, &name, AccessibleRole::RadioButton)
@@ -1627,22 +1630,41 @@ fn the_accent_colour_is_picked_from_swatches() {
         settle(&window);
         assert_eq!(prefs.get_accent(), index as i32, "{name}");
         assert_eq!(swatch.accessible_checked(), Some(true), "{name}");
+        assert_eq!(
+            window.get_system_accent(),
+            system,
+            "System swatch keeps the desktop's accent after picking {name}"
+        );
         colours.push(window.get_accent());
+        palette_colours.push(window.get_palette_accent());
     }
     assert_eq!(changes.get(), Accent::ALL.len());
     assert_eq!(colours[1], system, "System is the style's");
+    assert_eq!(
+        palette_colours[1], system_palette,
+        "System restores Palette"
+    );
     let mut chosen = colours[2..].to_vec();
     chosen.dedup();
     assert_eq!(chosen.len(), Accent::ALL.len() - 1, "each its own colour");
+    let mut chosen_palette = palette_colours[2..].to_vec();
+    chosen_palette.dedup();
+    assert_eq!(
+        chosen_palette.len(),
+        Accent::ALL.len() - 1,
+        "Palette.accent-background follows each chosen accent"
+    );
     assert_eq!(
         window.get_accent(),
         slint::Color::from_rgb_u8(0x6f, 0x83, 0x96),
         "slate, the last"
     );
+    assert_ne!(window.get_palette_accent(), system_palette);
 
     prefs.set_accent(0);
     settle(&window);
     assert_eq!(window.get_accent(), system);
+    assert_eq!(window.get_palette_accent(), system_palette);
     let checked = |name| {
         control(&window, name, AccessibleRole::RadioButton)
             .and_then(|swatch| swatch.accessible_checked())
