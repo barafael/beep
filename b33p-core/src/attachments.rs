@@ -59,6 +59,8 @@ pub(crate) enum AttachmentError {
     Decrypt(#[source] AttachmentCipherError),
     #[error("This message is too long to show.")]
     TooLong { size: u64 },
+    #[error("This attachment is too large to download.")]
+    TooLarge { max: u64 },
     #[error("This image can't be shown.")]
     NotShowable,
     #[error("could not determine the downloads folder")]
@@ -112,6 +114,7 @@ impl crate::Classified for AttachmentError {
             | Self::Incomplete { .. }
             | Self::Decrypt(_)
             | Self::TooLong { .. }
+            | Self::TooLarge { .. }
             | Self::NotShowable
             | Self::Dangerous { .. }
             | Self::Stopped { .. } => ErrorKind::Refused,
@@ -380,6 +383,17 @@ impl Downloads {
     /// The attachment as sent, decrypted: kept from before, or downloaded (within the limit on
     /// downloads at once) and kept.
     async fn original(&self, attachment: &Attachment) -> Result<Vec<u8>, AttachmentError> {
+        self.original_bounded(attachment, max_download_bytes(attachment))
+            .await
+    }
+
+    /// [`Self::original`], refusing downloads larger than `max_bytes` of plaintext regardless of
+    /// what the sender's pointer claimed.
+    async fn original_bounded(
+        &self,
+        attachment: &Attachment,
+        max_bytes: u64,
+    ) -> Result<Vec<u8>, AttachmentError> {
         let lock = self
             .downloading
             .borrow_mut()
@@ -388,7 +402,7 @@ impl Downloads {
             .clone();
         let original = {
             let _held = lock.lock().await;
-            self.original_once(attachment).await
+            self.original_once(attachment, max_bytes).await
         };
         // The last one done with it lets it go.
         if Rc::strong_count(&lock) == 2 {
@@ -397,9 +411,22 @@ impl Downloads {
         original
     }
 
-    /// [`Self::original`], with the attachment's download to itself.
-    async fn original_once(&self, attachment: &Attachment) -> Result<Vec<u8>, AttachmentError> {
+    /// [`Self::original_bounded`], with the attachment's download to itself.
+    async fn original_once(
+        &self,
+        attachment: &Attachment,
+        max_bytes: u64,
+    ) -> Result<Vec<u8>, AttachmentError> {
         if let Some(data) = self.cached(&attachment.id, Entry::Original).await {
+            if data.len() as u64 > max_bytes {
+                return Err(if attachment.kind == AttachmentKind::LongText {
+                    AttachmentError::TooLong {
+                        size: data.len() as u64,
+                    }
+                } else {
+                    AttachmentError::TooLarge { max: max_bytes }
+                });
+            }
             return Ok(data);
         }
         let data = {
@@ -408,7 +435,7 @@ impl Downloads {
                 .acquire()
                 .await
                 .map_err(AttachmentError::Ending)?;
-            download(&self.cdn, attachment).await?
+            download(&self.cdn, attachment, max_bytes).await?
         };
         tracing::debug!(kind = ?attachment.kind, size = data.len(), "{}", crate::DOWNLOADED_LOG);
         Ok(self.keep(&attachment.id, Entry::Original, data).await)
@@ -420,28 +447,90 @@ impl Downloads {
 /// [`Cache::trim`]).
 const KEPT_ORIGINALS: u64 = 2 * 1024 * 1024 * 1024;
 
-/// Downloads and decrypts an attachment; see [`decrypt`].
-async fn download(cdn: &PushService, attachment: &Attachment) -> Result<Vec<u8>, AttachmentError> {
+/// Maximum plaintext bytes allowed for an on-demand attachment download (matches Signal's 100 MiB
+/// attachment limit).
+const MAX_DOWNLOAD_BYTES: u64 = MAX_UPLOAD_BYTES;
+
+/// Maximum initial buffer capacity preallocated from an untrusted `Content-Length` header.
+const MAX_PREALLOC_BYTES: usize = 8 * 1024 * 1024;
+
+fn max_download_bytes(attachment: &Attachment) -> u64 {
+    if attachment.kind == AttachmentKind::LongText {
+        LONG_TEXT_FETCHED
+    } else {
+        MAX_DOWNLOAD_BYTES
+    }
+}
+
+/// Ciphertext size bound for a plaintext cap: allows for IV, MAC, and Signal's padding buckets
+/// without permitting an unbounded stream.
+fn wire_cap(max_plaintext: u64) -> u64 {
+    max_plaintext
+        .saturating_add(max_plaintext / 10)
+        .saturating_add(64 * 1024)
+}
+
+/// Reads at most `limit` bytes from `reader`, preallocating at most [`MAX_PREALLOC_BYTES`].
+async fn read_bounded<R: futures::AsyncRead + Unpin>(
+    reader: R,
+    content_length: Option<u64>,
+    limit: u64,
+    max_plaintext: u64,
+) -> Result<Vec<u8>, AttachmentError> {
+    let prealloc = content_length
+        .unwrap_or(0)
+        .min(limit)
+        .min(MAX_PREALLOC_BYTES as u64) as usize;
+    let mut data = Vec::with_capacity(prealloc);
+    reader
+        .take(limit.saturating_add(1))
+        .read_to_end(&mut data)
+        .await
+        .map_err(AttachmentError::Read)?;
+    if data.len() as u64 > limit {
+        return Err(AttachmentError::TooLarge { max: max_plaintext });
+    }
+    Ok(data)
+}
+
+/// Downloads and decrypts an attachment, enforcing `max_bytes` on both the wire stream and the
+/// decrypted plaintext; see [`decrypt`].
+async fn download(
+    cdn: &PushService,
+    attachment: &Attachment,
+    max_bytes: u64,
+) -> Result<Vec<u8>, AttachmentError> {
     let pointer =
         AttachmentPointer::decode(&*attachment.pointer).map_err(AttachmentError::Pointer)?;
+    let cap = wire_cap(max_bytes);
     // A copy shares the client, and with it the connections.
-    let mut download = cdn
+    let download = cdn
         .clone()
         .get_attachment(&pointer)
         .await
         .map_err(fetch_error)?;
-    let mut data = Vec::with_capacity(download.content_length.unwrap_or_default() as usize);
-    download
-        .stream
-        .read_to_end(&mut data)
-        .await
-        .map_err(AttachmentError::Read)?;
-    tokio::task::spawn_blocking(move || decrypt(&pointer, data))
+    if let Some(len) = download.content_length
+        && len > cap
+    {
+        return Err(AttachmentError::TooLarge { max: max_bytes });
+    }
+    let data = read_bounded(download.stream, download.content_length, cap, max_bytes).await?;
+    let plain = tokio::task::spawn_blocking(move || decrypt(&pointer, data))
         .await
         .map_err(|source| AttachmentError::Stopped {
             step: "decrypting the attachment",
             source,
-        })?
+        })??;
+    if plain.len() as u64 > max_bytes {
+        return Err(if attachment.kind == AttachmentKind::LongText {
+            AttachmentError::TooLong {
+                size: plain.len() as u64,
+            }
+        } else {
+            AttachmentError::TooLarge { max: max_bytes }
+        });
+    }
+    Ok(plain)
 }
 
 /// What a failed request to the CDN means. The CDN answers 404 for an attachment past the
@@ -705,7 +794,8 @@ pub(crate) async fn prefetch(downloads: Rc<Downloads>, attachment: Attachment) {
         return;
     }
     let done = async {
-        let data = downloads.original(&attachment).await?;
+        let cap = PREFETCHED_AT_MOST.min(max_download_bytes(&attachment));
+        let data = downloads.original_bounded(&attachment, cap).await?;
         if picture {
             shown_picture(&downloads, &attachment, data).await?;
         }
@@ -1856,6 +1946,30 @@ mod tests {
             cache.write(&attachment.id, Entry::Shown, &shown).unwrap();
             prefetch(downloads, attachment.clone()).await;
             assert!(cache.read(&attachment.id, Entry::Original).is_none());
+        });
+    }
+
+    #[test]
+    fn bounded_read_enforces_limit_and_clamps_preallocation() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        rt.block_on(async {
+            // Exact limit succeeds even with an absurd Content-Length header.
+            let ok = read_bounded(
+                futures::io::Cursor::new(vec![7u8; 64]),
+                Some(u64::MAX),
+                64,
+                64,
+            )
+            .await
+            .unwrap();
+            assert_eq!(ok.len(), 64);
+
+            // One byte over the limit is rejected as TooLarge.
+            let over =
+                read_bounded(futures::io::Cursor::new(vec![7u8; 65]), Some(10), 64, 50).await;
+            assert!(matches!(over, Err(AttachmentError::TooLarge { max: 50 })));
         });
     }
 }
