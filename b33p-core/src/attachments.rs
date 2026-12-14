@@ -880,12 +880,13 @@ pub(crate) async fn save(downloads: Rc<Downloads>, attachment: Attachment, event
     tracing::debug!(kind = ?attachment.kind, size = attachment.size, "saving attachment");
     let path = async {
         let data = downloads.original(&attachment).await?;
-        let path = free_path(&attachment)?;
-        if let Err(source) = tokio::fs::write(&path, data).await {
-            return Err(AttachmentError::Write { path, source });
-        }
-        mark_downloaded(&path);
-        Ok(path)
+        let attachment_for_save = attachment.clone();
+        tokio::task::spawn_blocking(move || write_free_file(&attachment_for_save, &data))
+            .await
+            .map_err(|source| AttachmentError::Stopped {
+                step: "saving the attachment",
+                source,
+            })?
     }
     .await;
     match &path {
@@ -1330,37 +1331,79 @@ pub(crate) fn decode_limited(data: &[u8]) -> Option<image::DynamicImage> {
 /// The longest file name, in bytes, that Linux and macOS take (and Windows, in UTF-16 units).
 const MAX_NAME: usize = 255;
 
-/// The sender's name for the file if it is safe to use (no directories, not hidden, and
-/// nothing Windows would quietly drop from the end, which could hide the real extension;
-/// control characters such as line breaks as `_`), otherwise one made up from the type.
+fn is_bidi_control(c: char) -> bool {
+    matches!(
+        c,
+        '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
+    )
+}
+
+fn is_windows_reserved(name: &str) -> bool {
+    let base = name.split('.').next().unwrap_or(name);
+    let upper = base.to_ascii_uppercase();
+    matches!(
+        upper.as_str(),
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+    )
+}
+
+/// The sender's name for the file if it is safe to use (no directories, not hidden, no Windows
+/// illegal or reserved device names, no Unicode BiDi overrides or control characters, and fitted
+/// to [`MAX_NAME`] bytes), otherwise one made up from the type.
 fn safe_name(attachment: &Attachment) -> String {
-    attachment
+    let raw = attachment
         .file_name
         .as_deref()
         .and_then(|name| std::path::Path::new(name).file_name())
         .and_then(|name| name.to_str())
-        .map(|name| name.trim_end_matches(['.', ' ']))
-        .filter(|name| !name.is_empty() && !name.starts_with('.'))
         .map(|name| {
             name.chars()
-                .map(|c| if c.is_control() { '_' } else { c })
-                .collect()
+                .map(|c| {
+                    if c.is_control()
+                        || is_bidi_control(c)
+                        || matches!(c, ':' | '<' | '>' | '"' | '/' | '\\' | '|' | '?' | '*')
+                    {
+                        '_'
+                    } else {
+                        c
+                    }
+                })
+                .collect::<String>()
         })
-        .unwrap_or_else(|| format!("signal-attachment.{}", extension(&attachment.content_type)))
+        .map(|name| name.trim_end_matches(['.', ' ']).to_owned())
+        .filter(|name| !name.is_empty() && !name.starts_with('.'));
+    let mut name =
+        raw.unwrap_or_else(|| format!("signal-attachment.{}", extension(&attachment.content_type)));
+    if is_windows_reserved(&name) {
+        name.insert(0, '_');
+    }
+    let (stem, ext) = split_name(&name);
+    fitted(&stem, "", &ext)
 }
 
-/// `stem`, `suffix` and `ext` as one file name of at most [`MAX_NAME`] bytes: the stem cut
-/// short, between characters, if it has to be.
-fn fitted(stem: &str, suffix: &str, ext: &str) -> String {
-    let room = MAX_NAME.saturating_sub(suffix.len() + ext.len());
-    format!("{}{suffix}{ext}", &stem[..stem.floor_char_boundary(room)])
-}
-
-fn free_path(attachment: &Attachment) -> Result<PathBuf, AttachmentError> {
-    let dirs = directories::UserDirs::new().ok_or(AttachmentError::NoDownloadsDir)?;
-    let dir = dirs.download_dir().unwrap_or(dirs.home_dir()).to_path_buf();
-    let name = safe_name(attachment);
-    let path = std::path::Path::new(&name);
+fn split_name(name: &str) -> (String, String) {
+    let path = std::path::Path::new(name);
     let stem = path
         .file_stem()
         .and_then(|s| s.to_str())
@@ -1371,20 +1414,66 @@ fn free_path(attachment: &Attachment) -> Result<PathBuf, AttachmentError> {
         .and_then(|s| s.to_str())
         .map(|e| format!(".{e}"))
         .unwrap_or_default();
-    (0..1000)
-        .map(|n| {
-            let suffix = if n == 0 {
-                String::new()
-            } else {
-                format!(" ({n})")
-            };
-            dir.join(fitted(&stem, &suffix, &ext))
-        })
-        .find(|candidate| !candidate.exists())
-        .ok_or_else(|| AttachmentError::TooManyNamed {
-            name: name.clone(),
-            dir: dir.clone(),
-        })
+    (stem, ext)
+}
+
+/// `stem`, `suffix` and `ext` as one file name of at most [`MAX_NAME`] bytes: the stem cut
+/// short, between characters, if it has to be.
+fn fitted(stem: &str, suffix: &str, ext: &str) -> String {
+    let room = MAX_NAME.saturating_sub(suffix.len() + ext.len());
+    format!("{}{suffix}{ext}", &stem[..stem.floor_char_boundary(room)])
+}
+
+fn write_free_file(attachment: &Attachment, data: &[u8]) -> Result<PathBuf, AttachmentError> {
+    let dirs = directories::UserDirs::new().ok_or(AttachmentError::NoDownloadsDir)?;
+    let dir = dirs.download_dir().unwrap_or(dirs.home_dir()).to_path_buf();
+    write_free_file_in(&dir, attachment, data)
+}
+
+fn write_free_file_in(
+    dir: &std::path::Path,
+    attachment: &Attachment,
+    data: &[u8],
+) -> Result<PathBuf, AttachmentError> {
+    use std::io::Write as _;
+    let name = safe_name(attachment);
+    let (stem, ext) = split_name(&name);
+    for n in 0..1000 {
+        let suffix = if n == 0 {
+            String::new()
+        } else {
+            format!(" ({n})")
+        };
+        let candidate = dir.join(fitted(&stem, &suffix, &ext));
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&candidate)
+        {
+            Ok(mut file) => {
+                if let Err(source) = file.write_all(data) {
+                    let _ = std::fs::remove_file(&candidate);
+                    return Err(AttachmentError::Write {
+                        path: candidate,
+                        source,
+                    });
+                }
+                mark_downloaded(&candidate);
+                return Ok(candidate);
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(source) => {
+                return Err(AttachmentError::Write {
+                    path: candidate,
+                    source,
+                });
+            }
+        }
+    }
+    Err(AttachmentError::TooManyNamed {
+        name,
+        dir: dir.to_path_buf(),
+    })
 }
 
 fn extension(content_type: &str) -> &str {
@@ -1653,28 +1742,30 @@ mod tests {
             file_name: Some(name.into()),
             ..describe(&pointer("text/plain", 0), false)
         };
+        let dir = tempfile::tempdir().unwrap();
         let long = format!("{}.txt", "文".repeat(100));
-        assert_eq!(safe_name(&named(&long)), long);
+        let safe_long = safe_name(&named(&long));
+        assert!(safe_long.len() <= MAX_NAME, "{}", safe_long.len());
+        assert!(safe_long.ends_with(".txt"));
         assert_eq!(fitted("文文文", "", ".txt"), "文文文.txt");
         let again = fitted(&"文".repeat(100), " (1)", ".txt");
         assert!(again.len() <= MAX_NAME, "{}", again.len());
         assert!(again.ends_with("文 (1).txt"));
-        let path = free_path(&named(&long)).unwrap();
+        let path = write_free_file_in(dir.path(), &named(&long), b"hi").unwrap();
         assert!(path.file_name().unwrap().len() <= MAX_NAME);
         assert_eq!(safe_name(&named("line\nbreak.txt")), "line_break.txt");
     }
 
     #[test]
     fn saved_names_stay_inside_the_folder() {
+        let dir = tempfile::tempdir().unwrap();
         let named = |name: &str| Attachment {
             file_name: Some(name.into()),
             ..describe(&pointer("application/pdf", 0), false)
         };
         for evil in ["../../etc/passwd", "/etc/passwd", ".bashrc"] {
-            let path = free_path(&named(evil)).unwrap();
-            let dirs = directories::UserDirs::new().unwrap();
-            let dir = dirs.download_dir().unwrap_or(dirs.home_dir());
-            assert_eq!(path.parent().unwrap(), dir, "{evil}");
+            let path = write_free_file_in(dir.path(), &named(evil), b"hi").unwrap();
+            assert_eq!(path.parent().unwrap(), dir.path(), "{evil}");
             assert_ne!(path.file_name().unwrap(), ".bashrc");
         }
     }
@@ -1971,5 +2062,36 @@ mod tests {
                 read_bounded(futures::io::Cursor::new(vec![7u8; 65]), Some(10), 64, 50).await;
             assert!(matches!(over, Err(AttachmentError::TooLarge { max: 50 })));
         });
+    }
+
+    #[test]
+    fn safe_name_hardens_windows_bidi_reserved_and_length() {
+        let named = |file_name: &str| {
+            let mut a = unfetchable("3/name");
+            a.file_name = Some(file_name.into());
+            safe_name(&a)
+        };
+        assert_eq!(named("report:2026<1>*.pdf"), "report_2026_1__.pdf");
+        assert_eq!(named("invoice\u{202e}fdp.exe"), "invoice_fdp.exe");
+        assert_eq!(named("CON.txt"), "_CON.txt");
+        assert_eq!(named("nul"), "_nul");
+        assert_eq!(named("LPT9.pdf"), "_LPT9.pdf");
+        let long = format!("{}.pdf", "a".repeat(300));
+        let fitted_name = named(&long);
+        assert!(fitted_name.len() <= MAX_NAME);
+        assert!(fitted_name.ends_with(".pdf"));
+    }
+
+    #[test]
+    fn write_free_file_creates_atomically_without_clobbering() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut a = unfetchable("3/save");
+        a.file_name = Some("note.txt".into());
+        let first = write_free_file_in(dir.path(), &a, b"one").unwrap();
+        let second = write_free_file_in(dir.path(), &a, b"two").unwrap();
+        assert_eq!(first.file_name().unwrap(), "note.txt");
+        assert_eq!(second.file_name().unwrap(), "note (1).txt");
+        assert_eq!(std::fs::read(&first).unwrap(), b"one");
+        assert_eq!(std::fs::read(&second).unwrap(), b"two");
     }
 }
