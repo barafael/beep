@@ -193,23 +193,40 @@ fn client() -> Result<reqwest::Client, UpdateError> {
     }
     let client = reqwest::Client::builder()
         .user_agent(concat!("b33p/", env!("CARGO_PKG_VERSION")))
+        .https_only(true)
         .connect_timeout(Duration::from_secs(20))
         .read_timeout(Duration::from_secs(60))
         .build()?;
     Ok(CLIENT.get_or_init(|| client).clone())
 }
 
+/// Reads a UTF-8 response body up to `limit` bytes so a hostile server cannot OOM us.
+async fn read_text_limited(
+    mut response: reqwest::Response,
+    limit: usize,
+) -> Result<String, UpdateError> {
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await? {
+        if bytes.len().saturating_add(chunk.len()) > limit {
+            return Err(UpdateError::TooLarge);
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    String::from_utf8(bytes)
+        .map_err(|e| UpdateError::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, e)))
+}
+
 /// What the latest release offers this build, if anything.
 pub async fn latest() -> Result<Option<Offer>, UpdateError> {
-    let text = client()?
+    const MAX_RELEASE_JSON: usize = 1024 * 1024;
+    let response = client()?
         .get(LATEST_URL)
         .header("Accept", "application/vnd.github+json")
         .header("X-GitHub-Api-Version", "2022-11-28")
         .send()
         .await?
-        .error_for_status()?
-        .text()
-        .await?;
+        .error_for_status()?;
+    let text = read_text_limited(response, MAX_RELEASE_JSON).await?;
     let release = Release::parse(&text)?;
     Ok(offer(&release, crate::version::CURRENT, arch()))
 }
@@ -217,17 +234,17 @@ pub async fn latest() -> Result<Option<Offer>, UpdateError> {
 /// Downloads `offer` into `dir` and checks it; returns where the new `b33p.exe` is
 /// (`b33p.exe.new` in `dir`). Nothing is left behind if it fails.
 pub async fn download(offer: &Offer, dir: &Path) -> Result<PathBuf, UpdateError> {
+    const MAX_SIGNATURE: usize = 64 * 1024;
     let public_key = PUBLIC_KEY.ok_or(UpdateError::NoKey)?;
     let client = client()?;
-    let signature = client
+    let sig_response = client
         .get(&offer.signature_url)
         .send()
         .await?
-        .error_for_status()?
-        .text()
-        .await?;
+        .error_for_status()?;
+    let signature = read_text_limited(sig_response, MAX_SIGNATURE).await?;
     let (key, signature) = check_signature(public_key, &signature, offer)?;
-    let zip = dir.join("b33p-update.zip");
+    let zip = dir.join(format!("b33p-update-{}.zip", std::process::id()));
     let exe = dir.join("b33p.exe.new");
     let result = async {
         let mut checked = Checked::new(&key, &signature)?;
@@ -245,7 +262,10 @@ pub async fn download(offer: &Offer, dir: &Path) -> Result<PathBuf, UpdateError>
         file.sync_all()?;
         drop(file);
         checked.finish()?;
-        extract_exe(&zip, &exe)
+        let (zip_path, exe_path) = (zip.clone(), exe.clone());
+        tokio::task::spawn_blocking(move || extract_exe(&zip_path, &exe_path))
+            .await
+            .map_err(|e| UpdateError::Io(std::io::Error::other(e)))?
     }
     .await;
     std::fs::remove_file(&zip).ok();

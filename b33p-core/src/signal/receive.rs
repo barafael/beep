@@ -787,10 +787,8 @@ async fn handle_content(
         && !known
         && !matches!(manager.store().group(*key).await, Ok(Some(_)))
     {
-        debug!(
-            sender = %content.metadata.sender.service_id_string(),
-            "dropped a message for a group we aren't in"
-        );
+        debug!("dropped a message for a group we aren't in");
+        forget_stored(manager, content).await;
         return true;
     }
     // From someone not in the group (any more, or yet), unless it is the change of their own
@@ -812,10 +810,8 @@ async fn handle_content(
             None => false,
         };
         if !own {
-            debug!(
-                sender = %content.metadata.sender.service_id_string(),
-                "dropped a message from someone not in the group"
-            );
+            debug!("dropped a message from someone not in the group");
+            forget_stored(manager, content).await;
             return true;
         }
     }

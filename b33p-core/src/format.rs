@@ -126,7 +126,9 @@ pub fn decode(
     // ranges there are. The first range or name at a position counts.
     let mut mentions = std::collections::HashMap::new();
     for range in ranges {
-        if let RangeValue::Mention(who) = &range.value {
+        if let RangeValue::Mention(who) = &range.value
+            && range.length > 0
+        {
             mentions.entry(range.start).or_insert((range.length, who));
         }
     }

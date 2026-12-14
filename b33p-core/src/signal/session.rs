@@ -163,6 +163,7 @@ impl Session {
                             continue;
                         }
                         Some(arrived) => {
+                            failures = 0;
                             if !self.on_incoming(arrived).await {
                                 break Ended::Gone;
                             }
@@ -310,8 +311,16 @@ impl Session {
         // it was received.
         match AssertUnwindSafe(handling).catch_unwind().await {
             Ok(handled) => handled,
-            Err(_) => {
-                warn!("handling what was received failed");
+            Err(payload) => {
+                let reason = payload
+                    .downcast_ref::<&str>()
+                    .copied()
+                    .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+                    .unwrap_or("unknown panic");
+                warn!(
+                    panic = %scrub::scrub(reason),
+                    "handling what was received panicked"
+                );
                 self.receiving_failed();
                 true
             }

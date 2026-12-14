@@ -271,6 +271,7 @@ const SCHEMA: &[&str] = &[
         previous_body TEXT NOT NULL,
         PRIMARY KEY (conversation, author, ts, edited_at)
     )",
+    "CREATE INDEX IF NOT EXISTS b33p_edit_conv_ts ON b33p_edit (conversation, ts)",
     // When others' edits were sent, and the message each edits: Signal's apps name an edited
     // message by its latest edit's time. Ours are in `b33p_edit`.
     "CREATE TABLE IF NOT EXISTS b33p_edit_time (
@@ -280,6 +281,7 @@ const SCHEMA: &[&str] = &[
         ts INTEGER NOT NULL,
         PRIMARY KEY (conversation, author, edited_at)
     )",
+    "CREATE INDEX IF NOT EXISTS b33p_edit_time_edited_at ON b33p_edit_time (edited_at)",
     "CREATE TABLE IF NOT EXISTS b33p_deleted (
         conversation TEXT NOT NULL,
         author TEXT NOT NULL,
@@ -1578,10 +1580,6 @@ impl LocalStore {
         conversation: &ConversationId,
         now: u64,
     ) -> Result<Vec<(MessageRef, Option<u64>)>, sqlx::Error> {
-        sqlx::query("DELETE FROM b33p_pinned_message WHERE expires_at <= ?")
-            .bind(now as i64)
-            .execute(&self.db)
-            .await?;
         let rows = sqlx::query(
             "SELECT author, ts, expires_at FROM b33p_pinned_message
              WHERE conversation = ? ORDER BY pinned_at",
@@ -1589,13 +1587,23 @@ impl LocalStore {
         .bind(&conversation.0)
         .fetch_all(&self.db)
         .await?;
-        Ok(rows
-            .iter()
-            .map(|row| {
-                let expires_at: Option<i64> = row.get(2);
-                (message_at(row, 0), expires_at.map(|at| at as u64))
-            })
-            .collect())
+        let mut active = Vec::with_capacity(rows.len());
+        let mut has_expired = false;
+        for row in &rows {
+            let expires_at: Option<u64> = row.get::<Option<i64>, _>(2).map(|at| at as u64);
+            if expires_at.is_some_and(|at| at <= now) {
+                has_expired = true;
+            } else {
+                active.push((message_at(row, 0), expires_at));
+            }
+        }
+        if has_expired {
+            sqlx::query("DELETE FROM b33p_pinned_message WHERE expires_at <= ?")
+                .bind(now as i64)
+                .execute(&self.db)
+                .await?;
+        }
+        Ok(active)
     }
 
     /// Keeps `send` (a [`Command::Send`]; anything else is ignored) until [`Self::sent`]: if

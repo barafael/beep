@@ -38,7 +38,8 @@ pub fn scrub(text: &str) -> String {
             None => {
                 out.push(c);
                 rest = &rest[c.len_utf8()..];
-                at_word_start = c.is_whitespace() || matches!(c, '(' | '"' | '\'' | '[' | '{');
+                at_word_start =
+                    c.is_whitespace() || matches!(c, '(' | '"' | '\'' | '[' | '{' | '=');
             }
         }
     }

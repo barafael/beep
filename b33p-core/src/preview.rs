@@ -41,7 +41,7 @@ fn client() -> Option<reqwest::Client> {
                 } else if allowed(attempt.url()) {
                     attempt.follow()
                 } else {
-                    attempt.stop()
+                    attempt.error("redirect to disallowed URL")
                 }
             });
             reqwest::Client::builder()
@@ -96,11 +96,23 @@ fn is_public(ip: IpAddr) -> bool {
         IpAddr::V6(ip) => match ip.to_ipv4_mapped() {
             Some(v4) => is_public(IpAddr::V4(v4)),
             None => {
+                let s = ip.segments();
+                // NAT64 (64:ff9b::/96, 64:ff9b:1::/48), 6to4 (2002::/16), Teredo (2001:0::/32),
+                // documentation (2001:db8::/32, 3fff::/20).
+                let nat64 = s[0] == 0x0064 && s[1] == 0xff9b && (s[2] <= 1);
+                let six_to_four = s[0] == 0x2002;
+                let teredo = s[0] == 0x2001 && s[1] == 0x0000;
+                let doc =
+                    (s[0] == 0x2001 && s[1] == 0x0db8) || (s[0] == 0x3fff && (s[1] & 0xf000) == 0);
                 !(ip.is_loopback()
                     || ip.is_unspecified()
                     || ip.is_multicast()
                     || ip.is_unique_local()
-                    || ip.is_unicast_link_local())
+                    || ip.is_unicast_link_local()
+                    || nat64
+                    || six_to_four
+                    || teredo
+                    || doc)
             }
         },
     }
@@ -197,7 +209,10 @@ pub(crate) async fn fetch_image(url: &str) -> Option<(Vec<u8>, String)> {
         .split(';')
         .next()?
         .trim()
-        .to_owned();
+        .to_ascii_lowercase();
+    if content_type == "image/svg+xml" {
+        return None;
+    }
     let bytes = read_limited(response, MAX_IMAGE + 1).await?;
     (bytes.len() <= MAX_IMAGE).then_some((bytes, content_type))
 }
@@ -216,10 +231,7 @@ async fn read_limited(mut response: reqwest::Response, limit: usize) -> Option<V
 
 /// The title, description and picture a page's head gives.
 pub(crate) fn parse(html: &str) -> Page {
-    let head = html
-        .to_ascii_lowercase()
-        .find("</head")
-        .map_or(html, |end| &html[..end]);
+    let head = find_ignoring_case(html, "</head").map_or(html, |end| &html[..end]);
     let mut meta = std::collections::HashMap::new();
     let mut rest = head;
     while let Some(start) = find_ignoring_case(rest, "<meta") {
@@ -367,6 +379,11 @@ mod tests {
             "https://[::1]/",
             "https://[fd00::1]/",
             "https://[::ffff:192.168.0.1]/",
+            "https://[64:ff9b::127.0.0.1]/",
+            "https://[2002:c0a8:0101::1]/",
+            "https://[2001:0::1]/",
+            "https://[2001:db8::1]/",
+            "https://[3fff::1]/",
         ] {
             assert!(!allowed(url), "{url}");
         }
