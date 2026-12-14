@@ -132,10 +132,26 @@ fn count(n: u32, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
+/// Earliest plausible Signal message timestamp (2010-01-01T00:00:00Z, in ms).
+const MIN_TIMESTAMP_MS: u64 = 1_262_304_000_000;
+/// How far ahead of the local clock a message timestamp may be and still be plotted.
+const MAX_FUTURE_SKEW_MS: u64 = 7 * 24 * 60 * 60 * 1000;
+/// Hard ceiling on generated buckets so crafted timestamps can never exhaust memory.
+const MAX_BUCKETS: usize = 20_000;
+/// Hard ceiling on calendar years rendered at once.
+const MAX_CALENDAR_YEARS: i16 = 100;
+
+fn plausible_timestamp(timestamp: u64, max_ts: u64) -> bool {
+    (MIN_TIMESTAMP_MS..=max_ts).contains(&timestamp)
+}
+
 /// `history` (sorted, as [`crate::state::ChatState`] keeps it) counted per `span`, from the
-/// first message's to the last message's, with the empty ones between.
+/// first plausible message's to the last plausible message's, with the empty ones between.
+/// Messages with implausible timestamps (before 2010 or far in the future) are ignored so a
+/// crafted remote timestamp cannot cause unbounded bucket allocation.
 pub fn buckets(history: &[ChatMessage], span: Span) -> Vec<Bucket> {
     let tz = TimeZone::system();
+    let max_ts = crate::now_millis().saturating_add(MAX_FUTURE_SKEW_MS);
     let date_of = |timestamp| crate::state::local_date_in(&tz, timestamp);
     // Where a bucket starting on `start` ends, in Signal's milliseconds.
     let end_of = |start: Date| {
@@ -143,14 +159,25 @@ pub fn buckets(history: &[ChatMessage], span: Span) -> Vec<Bucket> {
             .to_zoned_datetime(tz.clone())
             .map_or(u64::MAX, |z| z.timestamp().as_millisecond().max(0) as u64)
     };
-    let Some(first_date) = history.first().and_then(|m| date_of(m.timestamp)) else {
+    let Some((first_index, first_date)) = history
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| plausible_timestamp(m.timestamp, max_ts))
+        .find_map(|(i, m)| date_of(m.timestamp).map(|d| (i, d)))
+    else {
         return Vec::new();
     };
     let mut buckets = Vec::new();
-    let mut current = Bucket::new(span.start_of(first_date), 0);
+    let mut current = Bucket::new(span.start_of(first_date), first_index);
     let mut end = end_of(span.after(current.start));
-    for (index, message) in history.iter().enumerate() {
+    for (index, message) in history.iter().enumerate().skip(first_index) {
+        if !plausible_timestamp(message.timestamp, max_ts) {
+            continue;
+        }
         while message.timestamp >= end {
+            if buckets.len() + 1 >= MAX_BUCKETS {
+                break;
+            }
             let next = span.after(current.start);
             if next <= current.start {
                 break; // The end of time; count the rest here.
@@ -208,7 +235,11 @@ pub fn calendar(days: &[Bucket]) -> Vec<CalendarYear<'_>> {
     let (Some(first), Some(last)) = (days.first(), days.last()) else {
         return Vec::new();
     };
-    (first.start.year()..=last.start.year())
+    let start_year = first
+        .start
+        .year()
+        .max(last.start.year().saturating_sub(MAX_CALENDAR_YEARS - 1));
+    (start_year..=last.start.year())
         .filter_map(|year| {
             let jan1 = Date::new(year, 1, 1).ok()?;
             let offset = jan1.weekday().to_monday_zero_offset() as i16;
@@ -505,5 +536,23 @@ mod tests {
         assert_eq!(Span::fitting(&short), Span::Week);
         assert_eq!(Span::fitting(&long), Span::Month);
         assert!(buckets(&[], Span::Week).is_empty());
+    }
+
+    #[test]
+    fn ignores_implausible_remote_timestamps() {
+        let mut ancient = message(date(2024, 3, 1), false);
+        ancient.timestamp = 0;
+        let normal = message(date(2024, 3, 1), true);
+        let mut far_future = message(date(2024, 3, 1), false);
+        far_future.timestamp = u64::MAX / 2;
+
+        let history = [ancient, normal, far_future];
+        let days = buckets(&history, Span::Day);
+        assert_eq!(days.len(), 1);
+        assert_eq!(days[0].start, date(2024, 3, 1));
+        assert_eq!(days[0].first, 1);
+        assert_eq!(days[0].mine, 1);
+        assert_eq!(days[0].others, 0);
+        assert_eq!(calendar(&days).len(), 1);
     }
 }
