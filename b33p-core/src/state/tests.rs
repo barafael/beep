@@ -4870,3 +4870,128 @@ fn avatar_colours_are_stable_and_varied() {
         .collect();
     assert!(colours.len() > 4, "{colours:x?}");
 }
+
+#[test]
+fn tombstone_clears_link_preview_mentions_and_edited_at() {
+    let mut state = ChatState::default();
+    let cid = id("a");
+    state.apply(Event::Conversations(vec![conversation("a", false)]));
+    state.select(&cid);
+    let mut msg = message("a", "alice", 100, false);
+    msg.body = "see https://example.org".into();
+    msg.preview = Some(crate::LinkPreview {
+        url: "https://example.org".into(),
+        title: "Example".into(),
+        description: "Desc".into(),
+        image: None,
+    });
+    msg.mentions = vec![crate::Mention {
+        start: 0,
+        end: 3,
+        service_id: "me".into(),
+    }];
+    msg.edited_at = Some(150);
+    let target = msg.reference();
+    state.apply(Event::History {
+        conversation: cid.clone(),
+        messages: vec![msg],
+        reactions: vec![],
+        older: None,
+    });
+    state.apply(Event::Deleted {
+        conversation: cid,
+        target,
+    });
+    let view = state.message_view(0).unwrap();
+    assert!(view.message.deleted);
+    assert!(view.message.preview.is_none());
+    assert!(view.message.mentions.is_empty());
+    assert!(view.message.edited_at.is_none());
+}
+
+#[test]
+fn readers_batched_with_delivery_still_requests_full_row_redraw() {
+    let mut state = ChatState::default();
+    let cid = id("g");
+    state.apply(Event::Conversations(vec![conversation("g", true)]));
+    state.select(&cid);
+    let msg = message("g", "me", 100, true);
+    state.apply(Event::History {
+        conversation: cid.clone(),
+        messages: vec![msg],
+        reactions: vec![],
+        older: None,
+    });
+    let _ = state.take_changed_rows();
+    let update = state.apply_all([
+        Event::Delivered {
+            conversation: cid.clone(),
+            timestamps: vec![100],
+            delivery: crate::Delivery::Delivered,
+        },
+        Event::Readers {
+            conversation: cid,
+            newest: HashMap::from([("bob".into(), 100)]),
+        },
+    ]);
+    assert!(update.rows);
+    // `None` means redraw all rows (including any row a reader avatar moved off of).
+    assert!(state.take_changed_rows().is_none());
+}
+
+#[test]
+fn cleared_conversation_drops_pins_drafts_and_auxiliary_state() {
+    let mut state = ChatState::default();
+    let cid = id("a");
+    state.apply(Event::Conversations(vec![conversation("a", false)]));
+    state.select(&cid);
+    let msg = message("a", "me", 100, true);
+    state.apply(Event::History {
+        conversation: cid.clone(),
+        messages: vec![msg.clone()],
+        reactions: vec![],
+        older: None,
+    });
+    state.apply(Event::PinnedMessages {
+        conversation: cid.clone(),
+        pins: vec![crate::PinnedMessage {
+            message: msg,
+            expires_at: None,
+        }],
+    });
+    state.draft_changed("unfinished");
+    state.apply(Event::Cleared(cid.clone()));
+    state.select(&cid);
+    assert!(state.pinned_messages().is_empty());
+    assert_eq!(state.draft(), "");
+}
+
+#[test]
+fn fetch_audio_refuses_unaccepted_message_request() {
+    let mut state = ChatState::default();
+    let cid = id("stranger");
+    state.apply(Event::StorageRead);
+    state.apply(Event::Conversations(vec![conversation("stranger", false)]));
+    state.select(&cid);
+    let mut msg = message("stranger", "stranger", 100, false);
+    msg.attachments.push(crate::Attachment {
+        id: AttachmentId("voice-1".into()),
+        kind: AttachmentKind::VoiceNote,
+        content_type: "audio/aac".into(),
+        file_name: None,
+        size: 128,
+        width: 0,
+        height: 0,
+        blurhash: None,
+        caption: None,
+        gif: false,
+        pointer: Default::default(),
+    });
+    state.apply(Event::History {
+        conversation: cid,
+        messages: vec![msg],
+        reactions: vec![],
+        older: None,
+    });
+    assert!(state.fetch_audio(&AttachmentId("voice-1".into())).is_none());
+}

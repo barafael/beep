@@ -515,12 +515,13 @@ impl ChatState {
                 update.pins |= self.pinned_edited(&conversation, &target, &message);
                 // Only a message's sender edits it; the history is sorted by (time, sender),
                 // which an edit by anyone else would break.
+                let fallback_now = self.clock.now();
                 if message.sender_id == target.author_id
                     && let Some(old) = self.find_message(&conversation, &target)
                 {
                     // The backend may not know the text before (incoming edits replace it in
                     // the store); here it is known.
-                    let edited_at = message.edited_at.unwrap_or_else(now_millis);
+                    let edited_at = message.edited_at.unwrap_or(fallback_now);
                     message.edited_at = Some(edited_at);
                     message.edits = std::mem::take(&mut old.edits);
                     message
@@ -715,7 +716,45 @@ impl ChatState {
                 self.history.remove(&conversation);
                 self.written_to.remove(&conversation);
                 self.older.remove(&conversation);
+                self.loading_older.remove(&conversation);
+                self.opened_unloaded.remove(&conversation);
                 self.unread.remove(&conversation);
+                self.late.remove(&conversation);
+                self.unread_edits.remove(&conversation);
+                self.pending_reactions.remove(&conversation);
+                self.pending_sends.retain(|(id, _), _| id != &conversation);
+                self.pins.remove(&conversation);
+                self.readers.remove(&conversation);
+                self.typing.remove(&conversation);
+                self.drafts.remove(&conversation);
+                if self
+                    .details
+                    .as_ref()
+                    .is_some_and(|(id, _)| id == &conversation)
+                {
+                    self.details = None;
+                }
+                if self
+                    .media
+                    .as_ref()
+                    .is_some_and(|(id, _)| id == &conversation)
+                {
+                    self.media = None;
+                }
+                if self
+                    .chat_search
+                    .as_ref()
+                    .is_some_and(|s| s.conversation == conversation)
+                {
+                    self.chat_search = None;
+                }
+                if self
+                    .message_info
+                    .as_ref()
+                    .is_some_and(|(id, _, _)| id == &conversation)
+                {
+                    self.message_info = None;
+                }
                 if self.selected.as_ref() == Some(&conversation) {
                     update = update.merge(self.deselect());
                 }
@@ -771,6 +810,9 @@ impl ChatState {
                 newest,
             } => {
                 update.rows = self.selected.as_ref() == Some(&conversation);
+                if update.rows {
+                    self.changed_rows.get_mut().note_all();
+                }
                 self.readers.insert(conversation, newest);
             }
             Event::Details {

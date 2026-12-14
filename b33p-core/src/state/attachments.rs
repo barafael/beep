@@ -123,12 +123,14 @@ impl ChatState {
     }
 
     /// Asks for an audio or voice message of the selected conversation, to play it; `None` if
-    /// it is there or on its way.
+    /// it is there, on its way, permanently failed, or in an unaccepted message request.
     pub fn fetch_audio(&mut self, id: &AttachmentId) -> Option<Command> {
-        if matches!(
-            self.attachments.get(id),
-            Some(AttachmentState::Loading | AttachmentState::Ready(_))
-        ) {
+        match self.attachments.get(id) {
+            Some(AttachmentState::Loading | AttachmentState::Ready(_)) => return None,
+            Some(AttachmentState::Failed(error)) if !error.retryable() => return None,
+            _ => {}
+        }
+        if self.selected().is_some_and(|chat| self.is_request(chat)) {
             return None;
         }
         let attachment = self

@@ -146,13 +146,17 @@ impl ChatState {
                 history.remove(at);
             }
         }
+        let pins = self.unpin_gone(&conversation, std::slice::from_ref(&target));
         let command = Command::Delete {
             conversation,
             target,
             for_everyone,
         };
         self.forget_changed_rows();
-        let update = Update::reset();
+        let update = Update {
+            pins,
+            ..Update::reset()
+        };
         (Some(command), update)
     }
 
@@ -338,9 +342,12 @@ pub(super) fn tombstone(message: &mut ChatMessage) {
     message.body.clear();
     message.attachments.clear();
     message.quote = None;
+    message.preview = None;
     message.reactions.clear();
     message.styles.clear();
+    message.mentions.clear();
     message.edits.clear();
+    message.edited_at = None;
 }
 
 /// Signal identifies a message by its author and sent timestamp.

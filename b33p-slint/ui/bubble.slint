@@ -426,7 +426,7 @@ export component Bubble inherits Rectangle {
                                     }
                                 }
                             }
-                            if item.preview-url != "": Rectangle {
+                            if !item.deleted && item.preview-url != "": Rectangle {
                                 border-radius: Theme.radius-m;
                                 background: root.ink.with-alpha(Theme.fill);
                                 preview-touch := TouchArea {
