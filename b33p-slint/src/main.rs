@@ -908,12 +908,12 @@ pub struct Images {
     blurs: RefCell<HashMap<String, Image>>,
     /// The "Profile pictures" setting.
     avatars_enabled: Cell<bool>,
-    /// Message text as styled text, by what it says and how: making it means writing and
-    /// parsing Markdown, and rows are made again whenever they are redrawn.
-    texts: RefCell<HashMap<u64, slint::StyledText>>,
+    /// Message text as styled text, by hash + exact key (collision-safe): making it means
+    /// writing and parsing Markdown, and rows are made again whenever they are redrawn.
+    texts: RefCell<HashMap<u64, (TextKey, slint::StyledText)>>,
     /// `texts` as it was when last full, from which it takes back what is still drawn: a pass
     /// over more rows than it holds would otherwise evict each before the next pass needs it.
-    older_texts: RefCell<HashMap<u64, slint::StyledText>>,
+    older_texts: RefCell<HashMap<u64, (TextKey, slint::StyledText)>>,
     /// [`ChatState::downloads_forgotten`] when `attachments` last let go of what it forgot.
     forgotten: Cell<u64>,
     /// The picture the viewer shows at full size: only that one, let go of once it closes.
@@ -921,6 +921,30 @@ pub struct Images {
     /// Animated stickers' frames as Slint draws them, with their [`frame_ticks`]: made once,
     /// so a row drawn again reuses them (and doesn't look changed).
     animations: RefCell<HashMap<AttachmentId, Frames>>,
+}
+
+/// Exact key for [`Images::text`] so a 64-bit hash collision can never return another message's
+/// styled text.
+struct TextKey {
+    body: String,
+    styles: Vec<b33p_core::StyleRange>,
+    mentions: Vec<b33p_core::Mention>,
+    revealed: bool,
+}
+
+impl TextKey {
+    fn matches(
+        &self,
+        body: &str,
+        styles: &[b33p_core::StyleRange],
+        mentions: &[b33p_core::Mention],
+        revealed: bool,
+    ) -> bool {
+        self.revealed == revealed
+            && self.body == body
+            && self.styles == styles
+            && self.mentions == mentions
+    }
 }
 
 /// See [`Images::animation`].
@@ -951,9 +975,12 @@ impl Images {
             Some(Ok(rgba)) => Image::from_rgba8(SharedPixelBuffer::clone_from_slice(&rgba, w, h)),
             _ => Image::default(),
         };
-        self.blurs
-            .borrow_mut()
-            .insert(hash.to_owned(), image.clone());
+        const MAX_BLURS: usize = 512;
+        let mut blurs = self.blurs.borrow_mut();
+        if blurs.len() >= MAX_BLURS {
+            blurs.clear();
+        }
+        blurs.insert(hash.to_owned(), image.clone());
         image
     }
 
@@ -1043,19 +1070,34 @@ impl Images {
             (mention.start, mention.end, &mention.service_id).hash(&mut hasher);
         }
         let key = hasher.finish();
-        if let Some(text) = self.texts.borrow().get(&key) {
+        if let Some((stored, text)) = self.texts.borrow().get(&key)
+            && stored.matches(body, styles, mentions, revealed)
+        {
             return text.clone();
         }
         let text = self
             .older_texts
             .borrow_mut()
             .remove(&key)
+            .filter(|(stored, _)| stored.matches(body, styles, mentions, revealed))
+            .map(|(_, text)| text)
             .unwrap_or_else(|| rich_text(body, styles, mentions, revealed));
         let mut texts = self.texts.borrow_mut();
         if texts.len() >= KEPT {
             self.older_texts.replace(std::mem::take(&mut *texts));
         }
-        texts.insert(key, text.clone());
+        texts.insert(
+            key,
+            (
+                TextKey {
+                    body: body.to_owned(),
+                    styles: styles.to_vec(),
+                    mentions: mentions.to_vec(),
+                    revealed,
+                },
+                text.clone(),
+            ),
+        );
         text
     }
 
@@ -1063,6 +1105,10 @@ impl Images {
     fn avatar(&self, id: &ConversationId, avatar: &Arc<Picture>) -> Image {
         if !self.avatars_enabled.get() {
             return Image::default();
+        }
+        const MAX_AVATARS: usize = 1024;
+        if self.avatars.0.borrow().len() >= MAX_AVATARS {
+            self.avatars.0.borrow_mut().clear();
         }
         self.avatars.get(id, avatar, round_image)
     }

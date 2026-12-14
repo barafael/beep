@@ -173,28 +173,35 @@ impl Cache {
         }
     }
 
-    /// Removes the originals used longest ago until they take at most `limit` bytes. What the
-    /// chat shows stays: it is small, and what a chat's history scrolls through.
+    /// Removes the originals used longest ago until they take at most `limit` bytes, and caps
+    /// shown thumbnails at [`MAX_SHOWN_BYTES`] so the cache cannot grow without bound.
     pub(crate) fn trim(&self, limit: u64) {
+        const MAX_SHOWN_BYTES: u64 = 512 * 1024 * 1024;
+        self.trim_kind(Entry::Original, limit);
+        self.trim_kind(Entry::Shown, MAX_SHOWN_BYTES);
+    }
+
+    fn trim_kind(&self, entry_kind: Entry, limit: u64) {
         let Ok(entries) = fs::read_dir(&self.dir) else {
             return;
         };
-        let mut originals: Vec<(SystemTime, u64, PathBuf)> = entries
+        let suffix = entry_kind.suffix();
+        let mut files: Vec<(SystemTime, u64, PathBuf)> = entries
             .filter_map(Result::ok)
             .filter(|entry| {
                 entry
                     .file_name()
                     .to_str()
-                    .is_some_and(|name| name.ends_with(Entry::Original.suffix()))
+                    .is_some_and(|name| name.ends_with(suffix))
             })
             .filter_map(|entry| {
                 let metadata = entry.metadata().ok()?;
                 Some((metadata.modified().ok()?, metadata.len(), entry.path()))
             })
             .collect();
-        let mut total: u64 = originals.iter().map(|(_, len, _)| len).sum();
-        originals.sort();
-        for (_, len, path) in originals {
+        let mut total: u64 = files.iter().map(|(_, len, _)| len).sum();
+        files.sort();
+        for (_, len, path) in files {
             if total <= limit {
                 break;
             }

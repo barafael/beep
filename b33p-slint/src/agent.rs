@@ -65,6 +65,20 @@ pub fn start(shared: &Rc<Shared>) {
     let path_for_log = path.display().to_string();
     // A socket left over from a run that died would keep `bind` from working.
     remove_socket(&path);
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+        && !parent.exists()
+        && let Err(error) = {
+            use std::os::unix::fs::DirBuilderExt as _;
+            std::fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(parent)
+        }
+    {
+        tracing::warn!(error = %b33p_core::scrub::chain(&error), path = %b33p_core::scrub::scrubbed(&parent.display()), "can't create private directory for agent socket");
+        return;
+    }
     let listener = match UnixListener::bind(&path) {
         Ok(listener) => listener,
         Err(error) => {
@@ -74,6 +88,8 @@ pub fn start(shared: &Rc<Shared>) {
     };
     // Connect needs write permission on the file; nobody but the owner gets any, or no harness.
     if let Err(error) = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)) {
+        drop(listener);
+        remove_socket(&path);
         tracing::warn!(error = %b33p_core::scrub::chain(&error), path = %b33p_core::scrub::scrubbed(&path.display()), "can't make the agent socket the owner's only");
         return;
     }
