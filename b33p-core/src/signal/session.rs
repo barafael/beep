@@ -24,7 +24,6 @@ use super::{
     receive::{Incoming, Kept, Receiver, Repairs, handle_incoming},
     storage_sync::take_verifications,
     stories::{send_stories, stories_over},
-    trust::publish_trust,
 };
 
 /// How [`Session::event_loop`] ended.
@@ -295,7 +294,6 @@ impl Session {
             ForSession::Verifications(verifications) => {
                 take_verifications(&self.manager, &self.ctx, verifications).await;
             }
-            ForSession::Trust(who, trust) => publish_trust(&self.ctx, who, trust),
         }
     }
 

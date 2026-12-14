@@ -47,7 +47,7 @@ fn wipe_data() -> Result<(), WipeError> {
 pub(crate) type Mgr = Manager<SqliteStore, Registered>;
 
 /// Maps the opaque ids handed to the UI back to presage threads.
-type Threads = RefCell<HashMap<ConversationId, Thread>>;
+type Threads = Rc<RefCell<HashMap<ConversationId, Thread>>>;
 
 pub fn run(config: Config, commands: Inbox, events: Events) {
     attachments::clean_opened();
@@ -135,34 +135,25 @@ struct Ports {
     session: tokio::sync::mpsc::UnboundedSender<ForSession>,
 }
 
-/// What a part beside the session hands it to do, as only the session changes [`Ctx`]'s maps.
+/// What a part beside the session hands it to do.
 enum ForSession {
     /// Sends the conversations again: a new sender was saved as a contact.
     Conversations,
     /// Takes over the verifications the phone's storage service had.
     Verifications(crate::storage::Verifications),
-    /// Tells the UI how far a contact's safety number is trusted, if that changed.
-    Trust(ServiceId, crate::Trust),
 }
 
-/// What a linked session knows of its conversations, with its [`Ports`]. The session owns the
-/// one that counts ([`Role::Session`]); a command taken in order runs on a copy made for it
-/// ([`Ctx::copy_for_command`]), whose news of trust goes to the session.
+/// What a linked session knows of its conversations, with its [`Ports`]. `threads` and `trust`
+/// are shared via `Rc<RefCell<_>>` on the session's `LocalSet` so queued ordered commands
+/// ([`Ctx::copy_for_command`]) always see live trust and thread state at execution time.
 struct Ctx {
     ports: Ports,
-    role: Role,
     threads: Threads,
     /// How far each contact's safety number is trusted, as the UI was last told; see
     /// [`publish_trust`](trust::publish_trust).
-    trust: RefCell<HashMap<ServiceId, crate::Trust>>,
+    trust: Rc<RefCell<HashMap<ServiceId, crate::Trust>>>,
     group_ids: GroupIds,
     background: Background,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Role {
-    Session,
-    Copy,
 }
 
 impl std::ops::Deref for Ctx {
@@ -177,19 +168,17 @@ impl Ctx {
     fn new(ports: Ports) -> Self {
         Self {
             ports,
-            role: Role::Session,
             threads: Threads::default(),
-            trust: RefCell::default(),
+            trust: Rc::default(),
             group_ids: GroupIds::default(),
             background: Background::default(),
         }
     }
 
-    /// A copy for one command taken in order, which runs beside the session.
+    /// A handle for one command taken in order, sharing live `threads` and `trust`.
     fn copy_for_command(&self) -> Self {
         Self {
             ports: self.ports.clone(),
-            role: Role::Copy,
             threads: self.threads.clone(),
             trust: self.trust.clone(),
             group_ids: GroupIds::default(),

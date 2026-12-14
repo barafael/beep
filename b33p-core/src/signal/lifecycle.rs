@@ -334,7 +334,7 @@ pub(super) fn attempt(
         let _context = runtime.enter();
         drop(local);
     }
-    drop(runtime);
+    runtime.shutdown_timeout(Duration::from_secs(5));
     // Nothing is sent on `closed`: it disconnects once the database is closed.
     if let Some(closed) = closed
         && let Err(mpsc::RecvTimeoutError::Timeout) = closed.recv_timeout(Duration::from_secs(5))
@@ -1011,9 +1011,10 @@ async fn run_linked(
     ));
     let following = tokio::task::spawn_local(follow_storage(manager.clone(), ctx.ports.clone()));
 
-    // Ends after its pass once the session has dropped its end.
+    // Ends after its pass once the session has dropped its end; also aborted on session exit.
     let (avatars, asked) = tokio::sync::mpsc::unbounded_channel();
-    tokio::task::spawn_local(Avatars::new(manager.clone(), events.clone()).event_loop(asked));
+    let avatars_task =
+        tokio::task::spawn_local(Avatars::new(manager.clone(), events.clone()).event_loop(asked));
     avatars.send(ctx.threads_now()).ok();
     // What the other side sees, one command at a time and in order; see `outgoing`. Their
     // sends then go through the outbox, with everyone else's.
@@ -1033,6 +1034,7 @@ async fn run_linked(
         .await;
     session.stop_background();
     ordering.abort();
+    avatars_task.abort();
     latest.abort();
     following.abort();
     // Not drained: after an unlink there is nobody to send to, and a session after this one
@@ -1411,7 +1413,7 @@ pub(super) mod tests {
             let _context = runtime.enter();
             drop(local);
         }
-        drop(runtime);
+        runtime.shutdown_timeout(Duration::from_secs(5));
         assert_eq!(
             closed.recv_timeout(Duration::from_secs(5)),
             Err(mpsc::RecvTimeoutError::Disconnected),

@@ -277,6 +277,9 @@ pub(super) fn outgoing(command: &Command) -> bool {
             | Command::UnpinMessage { .. }
             | Command::Respond { .. }
             | Command::SetTimer { .. }
+            | Command::Block { .. }
+            | Command::SetVerified { .. }
+            | Command::EditGroup { .. }
     )
 }
 
@@ -1341,6 +1344,14 @@ mod tests {
             target: target.clone(),
             emoji: "👍".into(),
             remove: false,
+        }));
+        assert!(outgoing(&Command::Block {
+            conversation: conversation.clone(),
+            blocked: true,
+        }));
+        assert!(outgoing(&Command::SetVerified {
+            conversation: conversation.clone(),
+            verified: true,
         }));
         // These must not wait behind an upload.
         assert!(!outgoing(&Command::Typing {
