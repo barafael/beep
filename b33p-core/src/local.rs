@@ -22,7 +22,6 @@ use presage::{
         protocol::{Pni, ServiceId},
     },
     proto::verified::State,
-    store::Thread,
 };
 use tracing::warn;
 
@@ -516,18 +515,11 @@ impl LocalStore {
         Ok(Self { db })
     }
 
-    /// Makes an index on presage's table of messages, which presage doesn't make yet: its key
-    /// starts with the time, so reading one chat's newest messages walks the messages of every
-    /// chat back to them, and a quiet chat's walks nearly all. Not in [`SCHEMA`]: the table is
-    /// presage's, made by its store. Older b33p builds don't mind an index more, so it keeps
-    /// [`SCHEMA_VERSION`]. Drop this once presage's migrations make one.
-    ///
-    /// With the sender last, as presage orders the messages at one time, a page is read in the
-    /// index's order. The index before it, without the sender, goes.
-    pub(crate) async fn index_messages(&self) -> Result<(), sqlx::Error> {
+    /// Drops the message indexes earlier b33p builds created on presage's `thread_messages`
+    /// table now that presage's own migration creates `thread_messages_thread_ts_sender`.
+    pub(crate) async fn drop_legacy_message_indexes(&self) -> Result<(), sqlx::Error> {
         sqlx::raw_sql(
-            "CREATE INDEX IF NOT EXISTS b33p_thread_messages_thread_ts_sender
-                 ON thread_messages (thread_id, ts, sender_service_id);
+            "DROP INDEX IF EXISTS b33p_thread_messages_thread_ts_sender;
              DROP INDEX IF EXISTS b33p_thread_messages_thread_ts;",
         )
         .execute(&self.db)
@@ -1765,40 +1757,30 @@ impl LocalStore {
             .map(drop)
     }
 
-    /// Deletes messages from presage's store, each from its thread (if it has one), and
-    /// forgets them here, all in one transaction: presage's `delete_message` writes, and syncs
-    /// to disk, once per message. Its statement, on its table, as presage has them; see
-    /// [`Self::index_messages`].
-    pub(crate) async fn delete_messages(
+    /// Forgets all per-message metadata b33p keeps for `conversation` (deliveries, receipts,
+    /// edits, deletion markers, expiries, pins, and unsent drafts), while keeping conversation
+    /// settings such as `blocked` and `accepted`.
+    pub(crate) async fn forget_conversation(
         &self,
-        messages: &[(ConversationId, MessageRef, Option<Thread>)],
-    ) -> Result<Vec<Vec<u8>>, sqlx::Error> {
+        conversation: &ConversationId,
+    ) -> Result<(), sqlx::Error> {
         let mut tx = self.begin_write().await?;
-        let mut deleted = Vec::new();
-        for (_, message, thread) in messages {
-            // presage finds a thread by its group's master key or the contact's UUID.
-            let (group, contact) = match thread {
-                None => continue,
-                Some(Thread::Group(key)) => (Some(key.to_vec()), None),
-                Some(Thread::Contact(who)) => (None, Some(who.raw_uuid().as_bytes().to_vec())),
-            };
-            let bodies: Vec<(Vec<u8>,)> = sqlx::query_as(
-                "DELETE FROM thread_messages
-                 WHERE ts = ? AND sender_service_id = ? AND thread_id = (
-                    SELECT id FROM threads WHERE group_master_key = ? OR recipient_id = ?)
-                 RETURNING content_body",
-            )
-            .bind(message.timestamp as i64)
-            .bind(&message.author_id)
-            .bind(group)
-            .bind(contact)
-            .fetch_all(&mut *tx)
-            .await?;
-            deleted.extend(bodies.into_iter().map(|(body,)| body));
+        for statement in [
+            "DELETE FROM b33p_delivery WHERE conversation = ?",
+            "DELETE FROM b33p_receipt WHERE conversation = ?",
+            "DELETE FROM b33p_edit WHERE conversation = ?",
+            "DELETE FROM b33p_edit_time WHERE conversation = ?",
+            "DELETE FROM b33p_deleted WHERE conversation = ?",
+            "DELETE FROM b33p_expiry WHERE conversation = ?",
+            "DELETE FROM b33p_pinned_message WHERE conversation = ?",
+            "DELETE FROM b33p_unsent WHERE conversation = ?",
+        ] {
+            sqlx::query(statement)
+                .bind(&conversation.0)
+                .execute(&mut *tx)
+                .await?;
         }
-        Self::forget_in(&mut tx, messages.iter().map(|(c, m, _)| (c, m))).await?;
-        tx.commit().await?;
-        Ok(deleted)
+        tx.commit().await
     }
 
     async fn forget_in(
@@ -1810,9 +1792,11 @@ impl LocalStore {
             for statement in [
                 "DELETE FROM b33p_expiry WHERE conversation = ? AND author = ? AND ts = ?",
                 "DELETE FROM b33p_edit WHERE conversation = ? AND author = ? AND ts = ?",
+                "DELETE FROM b33p_edit_time WHERE conversation = ? AND author = ? AND ts = ?",
                 "DELETE FROM b33p_deleted WHERE conversation = ? AND author = ? AND ts = ?",
-                // Only ours have receipts, kept by time alone (`?2`, the author, unused).
+                // Only ours have receipts and deliveries, kept by time alone (`?2`, the author, unused).
                 "DELETE FROM b33p_receipt WHERE conversation = ?1 AND ts = ?3",
+                "DELETE FROM b33p_delivery WHERE conversation = ?1 AND ts = ?3",
                 "DELETE FROM b33p_pinned_message
                  WHERE conversation = ? AND author = ? AND ts = ?",
             ] {

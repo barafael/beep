@@ -43,8 +43,9 @@ use super::{
         own_membership_change, refresh_group, signed_group_change, told_changes,
     },
     history::{
-        author_of, checkpoint, data_of, erase_deleted, is_outgoing, original, start_timers,
-        stored_at, stored_timers, to_chat_message, to_reaction,
+        author_of, checkpoint, clear_thread_and_forget, data_of, erase_deleted, is_outgoing,
+        kept_of_content, original, start_timers, stored_at, stored_timers, to_chat_message,
+        to_reaction,
     },
     pins::{PinOutcome, on_pin_change, pin_change},
     stories::{on_story, sent_to_list},
@@ -716,7 +717,7 @@ async fn handle_content(
             content: Some(SyncContent::DeleteForMe(delete)),
             ..
         }) => {
-            on_deleted_for_me_elsewhere(ctx, delete).await;
+            on_deleted_for_me_elsewhere(ctx, delete, kept).await;
             return true;
         }
         ContentBody::SynchronizeMessage(SyncMessage {
@@ -918,9 +919,13 @@ async fn handle_content(
         let target = original(ctx, &id, target).await;
         // Only a message that was there, and by that author: a delete of anything else would
         // leave a "deleted" marker where nothing was. presage has taken one it kept the delete
-        // of out of the store already.
-        let taken = matches!(kept, Stored::Deleted { .. });
-        match erase_deleted(manager, ctx, &id, &thread, &target, taken).await {
+        // of out of the store already, returning the deleted content so cached attachments can
+        // still be evicted.
+        let (taken, kept_ids) = match kept {
+            Stored::Deleted { deleted, .. } => (true, kept_of_content(deleted)),
+            _ => (false, Vec::new()),
+        };
+        match erase_deleted(manager, ctx, &id, &thread, &target, taken, kept_ids).await {
             Ok(true) => {}
             Ok(false) => {
                 debug!("ignored a delete of a message that isn't there");
@@ -1089,9 +1094,16 @@ fn named_conversation(
 
 /// Messages another of our devices deleted for itself alone: presage has taken them out of the
 /// store by now (by author and time, as named), so they go from the list and from what b33p
-/// keeps about them.
-async fn on_deleted_for_me_elsewhere(ctx: &Ctx, delete: &sync_message::DeleteForMe) {
+/// keeps about them, and any cached attachments they referenced are evicted from disk.
+async fn on_deleted_for_me_elsewhere(ctx: &Ctx, delete: &sync_message::DeleteForMe, kept: &Stored) {
     use presage::proto::{addressable_message::Author, conversation_identifier::Identifier};
+    if let Stored::DeletedForMe { deleted } = kept {
+        let kept_ids: Vec<_> = deleted
+            .iter()
+            .flat_map(|(_, content)| kept_of_content(content))
+            .collect();
+        crate::attachments::forget(&ctx.cache, kept_ids).await;
+    }
     for deletes in &delete.message_deletes {
         let conversation = match deletes
             .conversation
@@ -1111,23 +1123,25 @@ async fn on_deleted_for_me_elsewhere(ctx: &Ctx, delete: &sync_message::DeleteFor
             debug!("a delete-for-me names no conversation b33p knows");
             continue;
         };
-        let targets: Vec<MessageRef> = deletes
-            .messages
-            .iter()
-            .filter_map(|message| {
-                let author = match message.author.as_ref()? {
-                    Author::AuthorServiceId(id) => ServiceId::parse_from_service_id_string(id),
-                    Author::AuthorServiceIdBinary(id) => {
-                        ServiceId::parse_from_service_id_binary(id)
-                    }
-                    Author::AuthorE164(_) => None,
-                }?;
-                Some(MessageRef {
-                    author_id: author.service_id_string(),
-                    timestamp: message.sent_timestamp?,
-                })
-            })
-            .collect();
+        let mut targets = Vec::new();
+        for message in &deletes.messages {
+            let Some(author) = message.author.as_ref().and_then(|author| match author {
+                Author::AuthorServiceId(id) => ServiceId::parse_from_service_id_string(id),
+                Author::AuthorServiceIdBinary(id) => ServiceId::parse_from_service_id_binary(id),
+                Author::AuthorE164(_) => None,
+            }) else {
+                continue;
+            };
+            let Some(timestamp) = message.sent_timestamp else {
+                continue;
+            };
+            let target = MessageRef {
+                author_id: author.service_id_string(),
+                timestamp,
+            };
+            // Signal apps name an edited message by its latest edit's timestamp.
+            targets.push(original(ctx, &conversation, target).await);
+        }
         if targets.is_empty() {
             continue;
         }
@@ -1234,9 +1248,8 @@ async fn on_answered_elsewhere(
     }
     if delete && let Some(thread) = thread_of(&id) {
         let mut store = manager.store().clone();
-        match store.clear_thread(&thread).await {
+        match clear_thread_and_forget(&mut store, ctx, &id, &thread).await {
             Ok(()) => {
-                checkpoint(ctx).await;
                 ctx.events.send(Event::Cleared(id));
             }
             Err(error) => {

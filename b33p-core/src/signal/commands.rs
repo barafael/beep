@@ -1119,6 +1119,7 @@ async fn handle_command(
             for_everyone: true,
         } => {
             let thread = thread(&conversation)?;
+            let kept = super::history::kept_of_target(manager.store(), &thread, &target).await;
             let message = DataMessage {
                 delete: Some(Delete {
                     target_sent_timestamp: Some(target.timestamp),
@@ -1126,7 +1127,7 @@ async fn handle_command(
                 ..Default::default()
             };
             send_data(manager, ctx, &thread, message, now_millis()).await?;
-            erase_deleted(manager, ctx, &conversation, &thread, &target, true).await?;
+            erase_deleted(manager, ctx, &conversation, &thread, &target, true, kept).await?;
         }
         Command::Delete {
             conversation,

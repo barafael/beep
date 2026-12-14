@@ -174,8 +174,8 @@ pub(super) async fn history_page(
 }
 
 /// A thread's stored contents sent at `from` or later, newest first; `None` if they can't be
-/// read. One that doesn't decode is skipped. The store finds them through the thread's index
-/// (see [`LocalStore::index_messages`](crate::local::LocalStore::index_messages)).
+/// read. One that doesn't decode is skipped. The store finds them through presage's
+/// `thread_messages_thread_ts_sender` index.
 pub(super) async fn stored_since(
     store: &SqliteStore,
     thread: &Thread,
@@ -218,7 +218,7 @@ pub(super) async fn decorate(ctx: &Ctx, id: &ConversationId, messages: &mut [Cha
 
 /// Deletes the disappearing messages whose time is up. Returns how long until the next one
 /// is, `None` once the UI has gone away.
-pub(super) async fn sweep_expired(ctx: &Ctx) -> Option<Duration> {
+pub(super) async fn sweep_expired(store: &mut SqliteStore, ctx: &Ctx) -> Option<Duration> {
     // After a failure to read or write which messages are due: they still are.
     const RETRY: Duration = Duration::from_secs(60);
     let (due, next) = match ctx.tables.due(now_millis()).await {
@@ -228,34 +228,41 @@ pub(super) async fn sweep_expired(ctx: &Ctx) -> Option<Duration> {
             return Some(RETRY);
         }
     };
-    let deleted: Vec<_> = due
-        .into_iter()
-        .map(|(conversation, message)| {
-            let thread = thread_of(&conversation);
-            (conversation, message, thread)
-        })
-        .collect();
-    // All in one transaction.
-    if !deleted.is_empty() {
-        match ctx.tables.delete_messages(&deleted).await {
-            Ok(bodies) => {
-                let kept = bodies
-                    .iter()
-                    .flat_map(|body| crate::attachments::kept_of_stored(body))
-                    .collect();
-                crate::attachments::forget(&ctx.cache, kept).await;
-            }
-            Err(error) => {
-                warn!(error = %crate::scrub::chain(&error), "failed to delete disappearing messages");
-                return Some(RETRY);
+    if !due.is_empty() {
+        let mut by_thread: HashMap<Thread, Vec<(ServiceId, u64)>> = HashMap::new();
+        for (conversation, message) in &due {
+            if let Some(thread) = thread_of(conversation)
+                && let Some(author) = ServiceId::parse_from_service_id_string(&message.author_id)
+            {
+                by_thread
+                    .entry(thread)
+                    .or_default()
+                    .push((author, message.timestamp));
             }
         }
-    }
-    if !deleted.is_empty() {
+        let mut kept = Vec::new();
+        for (thread, targets) in by_thread {
+            match store.delete_messages(&thread, &targets).await {
+                Ok(contents) => {
+                    for content in &contents {
+                        kept.extend(kept_of_content(content));
+                    }
+                }
+                Err(error) => {
+                    warn!(error = %crate::scrub::chain(&error), "failed to delete disappearing messages");
+                    return Some(RETRY);
+                }
+            }
+        }
+        if let Err(error) = ctx.tables.forget(&due).await {
+            warn!(error = %crate::scrub::chain(&error), "failed to forget disappearing messages");
+            return Some(RETRY);
+        }
+        crate::attachments::forget(&ctx.cache, kept).await;
         checkpoint(ctx).await;
     }
     let mut gone: HashMap<ConversationId, Vec<MessageRef>> = HashMap::new();
-    for (conversation, message, _) in deleted {
+    for (conversation, message) in due {
         gone.entry(conversation).or_default().push(message);
     }
     for (conversation, targets) in gone {
@@ -410,8 +417,10 @@ pub(super) fn author_of(manager: &Mgr, content: &Content) -> ServiceId {
 }
 
 /// Why: deleted content must not stay on disk (cf. CVE-2018-14023). `taken`: presage took it
-/// out of the store already, as it does with a delete it keeps (`Kept::Deleted`). `Ok(false)`
-/// if there was no such message, in which case nothing is noted either.
+/// out of the store already, as it does with a delete it keeps (`Kept::Deleted`). `kept` holds
+/// any attachment IDs already extracted from the deleted content (needed when `taken` is true
+/// and the row is already gone from the store). `Ok(false)` if there was no such message, in
+/// which case nothing is noted either.
 pub(super) async fn erase_deleted(
     manager: &Mgr,
     ctx: &Ctx,
@@ -419,9 +428,12 @@ pub(super) async fn erase_deleted(
     thread: &Thread,
     target: &MessageRef,
     taken: bool,
+    mut kept: Vec<crate::AttachmentId>,
 ) -> Result<bool, HistoryError> {
     let mut store = manager.store().clone();
-    let kept = kept_of_target(&store, thread, target).await;
+    if kept.is_empty() && !taken {
+        kept = kept_of_target(&store, thread, target).await;
+    }
     if !erase_from_store(&mut store, thread, target).await? && !taken {
         return Ok(false);
     }
@@ -438,6 +450,41 @@ pub(super) async fn erase_deleted(
     Ok(true)
 }
 
+/// What of `content` may be kept on disk ([`crate::attachments::kept_of`]).
+pub(super) fn kept_of_content(content: &Content) -> Vec<crate::AttachmentId> {
+    data_of(content)
+        .map(|(data, _)| crate::attachments::kept_of(data))
+        .unwrap_or_default()
+}
+
+/// Clears all messages of `thread` from presage's store, purges b33p's per-message tables for
+/// `conversation`, evicts cached attachments of those messages from disk, and checkpoints the
+/// WAL so deleted content does not remain on disk.
+pub(super) async fn clear_thread_and_forget(
+    store: &mut SqliteStore,
+    ctx: &Ctx,
+    conversation: &ConversationId,
+    thread: &Thread,
+) -> Result<(), StoreError> {
+    let kept: Vec<crate::AttachmentId> = match store.messages(thread, ..).await {
+        Ok(contents) => contents
+            .flatten()
+            .flat_map(|content| kept_of_content(&content))
+            .collect(),
+        Err(error) => {
+            warn!(error = %crate::scrub::chain(&error), "failed to list attachments before clearing thread");
+            Vec::new()
+        }
+    };
+    store.clear_thread(thread).await?;
+    if let Err(error) = ctx.tables.forget_conversation(conversation).await {
+        warn!(error = %crate::scrub::chain(&error), "failed to forget cleared conversation metadata");
+    }
+    crate::attachments::forget(&ctx.cache, kept).await;
+    checkpoint(ctx).await;
+    Ok(())
+}
+
 /// What of `target` may be kept on disk ([`crate::attachments::kept_of`]), read from the store
 /// before it goes: afterwards nothing tells which attachments were its.
 pub(super) async fn kept_of_target(
@@ -449,9 +496,7 @@ pub(super) async fn kept_of_target(
         return Vec::new();
     };
     match store.message(thread, &author, target.timestamp).await {
-        Ok(Some(content)) => data_of(&content)
-            .map(|(data, _)| crate::attachments::kept_of(data))
-            .unwrap_or_default(),
+        Ok(Some(content)) => kept_of_content(&content),
         _ => Vec::new(),
     }
 }
@@ -945,6 +990,12 @@ mod tests {
             let options = sqlx::sqlite::SqliteConnectOptions::new()
                 .filename(tmp.path().join("local.db3"))
                 .create_if_missing(true);
+            let mut store = SqliteStore::open_with_options(
+                options.clone(),
+                presage_store_sqlite::OnNewIdentity::Trust,
+            )
+            .await
+            .unwrap();
             let (ctx, ui) = Ctx::for_tests(LocalStore::open(options).await.unwrap()).await;
             let ann = ConversationId::contact("ann");
             let message = |timestamp| MessageRef {
@@ -955,7 +1006,9 @@ mod tests {
             let expiries = [(message(1), now - 1000), (message(2), now + 3_600_000)];
             ctx.tables.set_expiries(&ann, &expiries).await.unwrap();
 
-            let wait = sweep_expired(&ctx).await.expect("the UI is there");
+            let wait = sweep_expired(&mut store, &ctx)
+                .await
+                .expect("the UI is there");
             assert!(wait > Duration::from_secs(3500) && wait <= Duration::from_secs(3600));
             let Ok(Event::Expired {
                 conversation,
@@ -967,7 +1020,7 @@ mod tests {
             assert_eq!((conversation, targets), (ann, vec![message(1)]));
             assert!(ui.try_recv().is_err(), "once only");
 
-            sweep_expired(&ctx).await;
+            sweep_expired(&mut store, &ctx).await;
             assert!(ui.try_recv().is_err(), "nothing more is due");
             ctx.tables.close().await;
         });

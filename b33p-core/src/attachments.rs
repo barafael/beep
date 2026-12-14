@@ -188,30 +188,6 @@ pub(crate) fn kept_of(data: &DataMessage) -> Vec<AttachmentId> {
         .collect()
 }
 
-/// [`kept_of`] for a message as presage stores it (`thread_messages.content_body`, a
-/// `Content`): what it sent, or what a linked device of ours sent, and their edits.
-pub(crate) fn kept_of_stored(body: &[u8]) -> Vec<AttachmentId> {
-    use presage::libsignal_service::prelude::ProtobufMessage as _;
-    use presage::proto::content::Content as Body;
-    let Ok(content) = presage::proto::Content::decode(body) else {
-        return Vec::new();
-    };
-    let data = match &content.content {
-        Some(Body::DataMessage(data)) => Some(data),
-        Some(Body::EditMessage(edit)) => edit.data_message.as_ref(),
-        Some(Body::SyncMessage(presage::proto::SyncMessage {
-            content: Some(presage::proto::sync_message::Content::Sent(sent)),
-            ..
-        })) => sent.message.as_ref().or_else(|| {
-            sent.edit_message
-                .as_ref()
-                .and_then(|edit| edit.data_message.as_ref())
-        }),
-        _ => None,
-    };
-    data.map(kept_of).unwrap_or_default()
-}
-
 /// Forgets what `cache` keeps of `ids`, on a blocking thread.
 pub(crate) async fn forget(cache: &Option<Arc<Cache>>, ids: Vec<AttachmentId>) {
     let Some(cache) = cache.clone() else {
@@ -1818,43 +1794,6 @@ mod tests {
             };
             assert_eq!((again.width, again.height), (first.width, first.height));
         });
-    }
-
-    /// What a deleted or expired message had kept is found from it as stored: its attachments
-    /// and link previews' pictures, also in what another device of ours sent.
-    #[test]
-    fn what_a_stored_message_kept_is_found() {
-        use presage::libsignal_service::prelude::ProtobufMessage as _;
-        use presage::proto::{Content, DataMessage, Preview, SyncMessage, sync_message};
-        let photo = pointer("image/jpeg", 0);
-        let mut preview = pointer("image/png", 0);
-        preview.attachment_identifier = Some(AttachmentIdentifier::CdnKey("pre".into()));
-        let data = DataMessage {
-            attachments: vec![photo.clone()],
-            preview: vec![Preview {
-                image: Some(preview.clone()),
-                ..Default::default()
-            }],
-            ..Default::default()
-        };
-        let wanted = vec![id(&photo), describe_preview(&preview).id];
-        let received = Content {
-            content: Some(presage::proto::content::Content::DataMessage(data.clone())),
-            ..Default::default()
-        };
-        assert_eq!(kept_of_stored(&received.encode_to_vec()), wanted);
-        let sent = Content {
-            content: Some(presage::proto::content::Content::SyncMessage(SyncMessage {
-                content: Some(sync_message::Content::Sent(sync_message::Sent {
-                    message: Some(data),
-                    ..Default::default()
-                })),
-                ..Default::default()
-            })),
-            ..Default::default()
-        };
-        assert_eq!(kept_of_stored(&sent.encode_to_vec()), wanted);
-        assert!(kept_of_stored(b"not a message").is_empty());
     }
 
     #[test]

@@ -121,7 +121,7 @@ impl Session {
                         Some(command) => command,
                         None => break Ended::Gone,
                     },
-                    () = &mut sweep => match sweep_expired(&self.ctx).await {
+                    () = &mut sweep => match sweep_expired(&mut self.manager.store().clone(), &self.ctx).await {
                         Some(wait) => {
                             sweep.as_mut().reset(Instant::now() + wait);
                             continue;

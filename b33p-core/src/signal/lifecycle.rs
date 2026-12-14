@@ -801,9 +801,9 @@ fn open_store(
     let tables = local
         .block_on(runtime, LocalStore::open(options))
         .map_err(OpenError::of_tables)?;
-    // Once presage's tables are there. Only for speed: without it everything still works.
-    if let Err(error) = local.block_on(runtime, tables.index_messages()) {
-        warn!(error = %crate::scrub::chain(&error), "could not index the stored messages");
+    // Clean up any legacy indexes earlier b33p builds created on presage's table.
+    if let Err(error) = local.block_on(runtime, tables.drop_legacy_message_indexes()) {
+        warn!(error = %crate::scrub::chain(&error), "could not drop legacy message indexes");
     }
     local.block_on(runtime, move_collided(&store, &tables));
     // SQLite creates its files with the process umask, typically world-readable; another user
@@ -1612,8 +1612,7 @@ pub(super) mod tests {
                     .map(|row| row.get::<String, _>(3))
                     .collect()
             };
-            let index =
-                "INDEX b33p_thread_messages_thread_ts_sender (thread_id=? AND ts>? AND ts<?)";
+            let index = "INDEX thread_messages_thread_ts_sender (thread_id=? AND ts>? AND ts<?)";
             let page = plan(&page, 3).await;
             assert!(page.iter().any(|step| step.contains(index)), "{page:?}");
             let range = plan(&range, 2).await;
@@ -1707,12 +1706,11 @@ pub(super) mod tests {
                 author_id: who.service_id_string(),
                 timestamp: 20,
             };
-            tables
-                .delete_messages(&[(id.clone(), of(bob), Some(thread.clone()))])
-                .await
-                .unwrap();
-            assert!(stored_message(store, &thread, &of(bob)).await.is_none());
-            assert!(stored_message(store, &thread, &of(ann)).await.is_some());
+            let mut store = store.clone();
+            store.delete_messages(&thread, &[(bob, 20)]).await.unwrap();
+            tables.forget(&[(id.clone(), of(bob))]).await.unwrap();
+            assert!(stored_message(&store, &thread, &of(bob)).await.is_none());
+            assert!(stored_message(&store, &thread, &of(ann)).await.is_some());
         })
         .unwrap();
     }
@@ -1735,15 +1733,19 @@ pub(super) mod tests {
                 author_id: ann.service_id_string(),
                 timestamp: ts,
             };
-            let entry =
-                |thread: &Thread, ts| (conversation_id(thread), message(ts), Some(thread.clone()));
+            let mut store = store.clone();
             let chat_id = conversation_id(&chat);
+            let group_id = conversation_id(&group);
             tables
                 .set_expiries(&chat_id, &[(message(10), 1), (message(20), 1)])
                 .await
                 .unwrap();
+            let deleted_chat = store.delete_messages(&chat, &[(ann, 10)]).await.unwrap();
+            assert_eq!(deleted_chat.len(), 1);
+            let deleted_group = store.delete_messages(&group, &[(ann, 20)]).await.unwrap();
+            assert_eq!(deleted_group.len(), 1);
             tables
-                .delete_messages(&[entry(&chat, 10), entry(&group, 20)])
+                .forget(&[(chat_id.clone(), message(10)), (group_id, message(20))])
                 .await
                 .unwrap();
             let kept = async |thread: &Thread, ts| {

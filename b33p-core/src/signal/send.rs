@@ -37,7 +37,7 @@ use super::{
         thread_of, wrote_to,
     },
     groups::{group_identifier, member_aci},
-    history::{checkpoint, start_timers},
+    history::{clear_thread_and_forget, start_timers},
     trust::{announce_identity_change, hold_changed},
 };
 
@@ -758,14 +758,12 @@ pub(super) async fn respond(
         }
         RequestResponse::Delete => {
             let mut store = manager.store().clone();
-            store
-                .clear_thread(thread)
+            clear_thread_and_forget(&mut store, ctx, conversation, thread)
                 .await
                 .map_err(|source| SendError::DeleteChat {
                     conversation: conversation.clone(),
                     source,
                 })?;
-            checkpoint(ctx).await;
             ctx.events.send(Event::Cleared(conversation.clone()));
             Type::Delete
         }
