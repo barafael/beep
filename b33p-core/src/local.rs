@@ -536,6 +536,10 @@ impl LocalStore {
         .fetch_all(&mut *tx)
         .await?;
         for table in tables {
+            // Keep `b33p_meta` (schema_version) so reopening the cleared database still sees it.
+            if table == "b33p_meta" {
+                continue;
+            }
             // From `sqlite_master`, and b33p's own: safe to put into the statement.
             sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM \"{table}\"")))
                 .execute(&mut *tx)

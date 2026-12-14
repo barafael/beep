@@ -235,6 +235,11 @@ pub(super) enum Notice {
          version to send and receive again; the messages here can still be read."
     )]
     Expired,
+    #[error(
+        "That code belongs to a different Signal account. Link the same account to keep your \
+         messages, or unlink and start over."
+    )]
+    WrongAccount,
     #[error("The linking code couldn't be drawn. Restart b33p to try again.")]
     QrNotDrawn,
     #[error("the task sending messages in order has stopped")]
@@ -247,7 +252,7 @@ impl crate::Classified for Notice {
         match self {
             Self::TransferInterrupted | Self::ReceivingFailed | Self::IdlePhone => Unreachable,
             Self::TransferFailed { kind } => *kind,
-            Self::Removed | Self::QrNotDrawn | Self::Expired => Refused,
+            Self::Removed | Self::WrongAccount | Self::QrNotDrawn | Self::Expired => Refused,
             Self::OrderedSendingStopped => Storage,
         }
     }
@@ -539,7 +544,7 @@ fn unlock(
     use_password: bool,
 ) -> Result<Unlocked, Failed> {
     let source = KeySource::read(&paths.key_source).map_err(Failed::KeySourceDamaged)?;
-    let (salt, kdf) = match source {
+    let (salt, kdf, mut pending_source) = match source {
         Some(KeySource::Keyring) => {
             let key = match vault::keyring_key(&paths.keyring_account) {
                 KeyringKey::Found(key) => key,
@@ -552,7 +557,7 @@ fn unlock(
                 })
                 .map_err(Failed::Open);
         }
-        Some(KeySource::Password { salt, kdf }) => (salt, kdf),
+        Some(KeySource::Password { salt, kdf }) => (salt, kdf, None),
         None if paths.db.exists() => return Err(Failed::NoKeySource),
         None => {
             let created = if use_password {
@@ -576,8 +581,10 @@ fn unlock(
                     info!(reason = %crate::scrub::chain(&reason), "no usable system keyring; protecting the database with a password");
                     let salt = vault::random_salt();
                     let kdf = vault::Kdf::CURRENT;
-                    write_source(paths, &KeySource::Password { salt, kdf })?;
-                    (salt, kdf)
+                    // Defer persisting `b33p.key` until the user actually submits a password
+                    // and the database opens, so quitting the prompt doesn't lock them out of
+                    // keyring mode on the next launch.
+                    (salt, kdf, Some(KeySource::Password { salt, kdf }))
                 }
             }
         }
@@ -605,6 +612,9 @@ fn unlock(
         let key = vault::password_key(password.expose(), &salt, kdf);
         match open_store(runtime, local, paths, &key) {
             Ok((store, tables, closed)) => {
+                if let Some(source) = pending_source.take() {
+                    write_source(paths, &source)?;
+                }
                 let cache = attachment_cache(paths, &key);
                 return Ok(Unlocked::Open(store, tables, closed, cache));
             }
@@ -846,6 +856,7 @@ async fn session(
                 Some((manager, Vec::new()))
             }
             Some(marker) => {
+                let expected = (marker == Marker::Relink).then(|| own_id(&manager));
                 unlink(manager).await;
                 events.send(Event::Error(Notice::TransferInterrupted.into()));
                 reset(store.clone(), &tables, paths, marker).await?;
@@ -858,6 +869,7 @@ async fn session(
                     paths,
                     &preferences,
                     marker,
+                    expected,
                 )
                 .await?
             }
@@ -879,6 +891,7 @@ async fn session(
                 paths,
                 &preferences,
                 mode,
+                None,
             )
             .await?
         }
@@ -890,6 +903,7 @@ async fn session(
         let Some((manager, pending)) = linked else {
             return Ok(Ending::Gone);
         };
+        let previous_aci = own_id(&manager);
         match run_linked(
             manager,
             pending,
@@ -917,6 +931,7 @@ async fn session(
             paths,
             &preferences,
             Marker::Relink,
+            Some(previous_aci),
         )
         .await?;
     }
@@ -1044,6 +1059,7 @@ async fn link_with_history(
     paths: &Paths,
     preferences: &Cell<Preferences>,
     mode: Marker,
+    expected_aci: Option<presage::libsignal_service::protocol::ServiceId>,
 ) -> Result<Option<(Mgr, Vec<Command>)>, Failed> {
     loop {
         // Nothing can be done before linking, so commands are dropped until then; a new name
@@ -1071,6 +1087,16 @@ async fn link_with_history(
                 return Ok(None);
             }
         };
+        if mode == Marker::Relink
+            && let Some(expected) = expected_aci
+            && own_id(&manager) != expected
+        {
+            warn!("relink scanned a different Signal account; refusing to mix databases");
+            unlink(manager).await;
+            reset(store.clone(), tables, paths, Marker::Relink).await?;
+            events.send(Event::Error(Notice::WrongAccount.into()));
+            continue;
+        }
         let account = display_number(&manager.registration_data().phone_number);
         events.send(Event::Linked {
             account,

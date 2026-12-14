@@ -84,16 +84,8 @@ impl Session {
         device_name: &RefCell<String>,
         story_over: Option<u64>,
     ) -> (Self, Ended) {
-        let (mut incoming, mut receiving) = self.start_receiving(Duration::ZERO);
-        let mut failures = 0u32;
-        // Disappearing messages are deleted when due, and stories come off the list after
-        // their day, in between what else the session does.
-        let sweep = tokio::time::sleep(Duration::ZERO);
-        pin_mut!(sweep);
-        let stories_due = tokio::time::sleep_until(stories_over(story_over));
-        pin_mut!(stories_due);
-
         // This build's expiry, when it has one; and whether the server called it too old.
+        // Checked before opening a receiving connection so an expired build never connects.
         let expires = crate::expiry::this_build_expires();
         let expiry = tokio::time::sleep(
             expires
@@ -105,10 +97,24 @@ impl Session {
             self.ctx.tables.expired_build().await,
             Ok(Some(build)) if build == crate::expiry::this_build()
         );
-        if called_too_old || crate::expiry::this_build_has_expired(std::time::SystemTime::now()) {
+        let (mut incoming, mut receiving) = if called_too_old
+            || crate::expiry::this_build_has_expired(std::time::SystemTime::now())
+        {
             self.expire(false).await;
-            incoming.close();
-        }
+            let (tx, rx) = mpsc::channel(1);
+            drop(tx);
+            let idle = tokio::task::spawn_local(std::future::pending());
+            (rx, idle)
+        } else {
+            self.start_receiving(Duration::ZERO)
+        };
+        let mut failures = 0u32;
+        // Disappearing messages are deleted when due, and stories come off the list after
+        // their day, in between what else the session does.
+        let sweep = tokio::time::sleep(Duration::ZERO);
+        pin_mut!(sweep);
+        let stories_due = tokio::time::sleep_until(stories_over(story_over));
+        pin_mut!(stories_due);
 
         let mut pending = pending.into_iter();
         let ended = loop {

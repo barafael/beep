@@ -238,19 +238,20 @@ pub(crate) async fn sync(
                 Record::Contact(contact) => {
                     let aci = ServiceId::parse_from_service_id_string(&contact.aci)
                         .or_else(|| ServiceId::parse_from_service_id_binary(&contact.aci_binary));
+                    let service_id = aci.or_else(|| contact_pni(&contact));
                     if let Some(aci) = aci
                         && let Some(verification) = verification(&contact)
                     {
                         verifications.insert(aci.service_id_string(), verification);
                     }
-                    if let Some(aci) = aci
+                    if let Some(id) = service_id
                         && let Some(name) = shown_name(&contact)
                     {
-                        names.insert(aci.service_id_string(), name);
+                        names.insert(id.service_id_string(), name);
                     }
-                    if let Some(aci) = aci {
+                    if let Some(id) = service_id {
                         remote.insert(
-                            ConversationId::contact(&aci.service_id_string()),
+                            ConversationId::contact(&id.service_id_string()),
                             settings(
                                 contact.archived,
                                 contact.marked_unread,
@@ -785,6 +786,7 @@ pub(crate) async fn push(
     let mut replaced: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
     let mut inserted = Vec::new();
     let mut remote_after = before.clone();
+    let mut written_pins: Option<Vec<ConversationId>> = None;
     for batch in keys.chunks(BATCH) {
         for (raw_id, plaintext) in client.read_raw(&key, batch.to_vec(), ikm).await? {
             let Ok(record) = presage::proto::StorageRecord::decode(&*plaintext) else {
@@ -792,7 +794,7 @@ pub(crate) async fn push(
             };
             let edited = match record.record {
                 Some(Record::Contact(contact)) => {
-                    let Some(id) = contact_conversation(&contact.aci, &contact.aci_binary) else {
+                    let Some(id) = contact_record_conversation(&contact) else {
                         continue;
                     };
                     changed.get(&id).and_then(|wanted| {
@@ -814,10 +816,14 @@ pub(crate) async fn push(
                     })
                 }
                 Some(Record::Account(account)) if pins_changed => {
-                    let entries = pinned_entries(&account.pinned_conversations, pins);
-                    crate::wire::edit_message(&plaintext, 4, |account| {
+                    let (entries, kept_pins) = pinned_entries(&account.pinned_conversations, pins);
+                    let edited = crate::wire::edit_message(&plaintext, 4, |account| {
                         crate::wire::set_repeated(account, 14, &entries)
-                    })
+                    });
+                    if edited.is_some() {
+                        written_pins = Some(kept_pins);
+                    }
+                    edited
                 }
                 _ => None,
             };
@@ -835,8 +841,13 @@ pub(crate) async fn push(
         unplaced.note(known, plan);
         return Ok(Written::Nothing);
     }
-    for (id, settings) in remote_after.iter_mut() {
-        settings.pinned = pins.iter().position(|p| p == id).map(|at| at as u32);
+    if let Some(written_pins) = written_pins {
+        for settings in remote_after.values_mut() {
+            settings.pinned = None;
+        }
+        for (at, id) in written_pins.into_iter().enumerate() {
+            remote_after.entry(id).or_default().pinned = Some(at as u32);
+        }
     }
 
     let version = manifest.version + 1;
@@ -968,13 +979,37 @@ fn pinned_conversation(
     }
 }
 
+/// The PNI of a `ContactRecord` without an ACI, if any.
+fn contact_pni(contact: &presage::proto::ContactRecord) -> Option<ServiceId> {
+    use presage::libsignal_service::{prelude::Uuid, protocol::Pni};
+    ServiceId::parse_from_service_id_string(&contact.pni)
+        .or_else(|| {
+            contact
+                .pni
+                .parse::<Uuid>()
+                .ok()
+                .map(|uuid| ServiceId::Pni(Pni::from(uuid)))
+        })
+        .or_else(|| ServiceId::parse_from_service_id_binary(&contact.pni_binary))
+        .or_else(|| {
+            <[u8; 16]>::try_from(contact.pni_binary.as_slice())
+                .ok()
+                .map(|bytes| ServiceId::Pni(Pni::from(Uuid::from_bytes(bytes))))
+        })
+}
+
+fn contact_record_conversation(contact: &presage::proto::ContactRecord) -> Option<ConversationId> {
+    contact_conversation(&contact.aci, &contact.aci_binary)
+        .or_else(|| contact_pni(contact).map(|id| ConversationId::contact(&id.service_id_string())))
+}
+
 /// The account record's pins as b33p writes them: its own, and the phone's that b33p can't
 /// name, kept where they were (the list is replaced whole, so leaving them out would unpin
-/// them).
+/// them). Returns both the encoded entries and the subset of `ours` that fit.
 fn pinned_entries(
     phone: &[presage::proto::account_record::PinnedConversation],
     ours: &[ConversationId],
-) -> Vec<Vec<u8>> {
+) -> (Vec<Vec<u8>>, Vec<ConversationId>) {
     use presage::libsignal_service::prelude::ProtobufMessage as _;
     let kept: Vec<(usize, Vec<u8>)> = phone
         .iter()
@@ -982,23 +1017,30 @@ fn pinned_entries(
         .filter(|(_, pinned)| pinned_conversation(pinned).is_none())
         .map(|(at, pinned)| (at, pinned.encode_to_vec()))
         .collect();
-    let mut entries: Vec<Vec<u8>> = ours
-        .iter()
-        .take(MAX_PINS.saturating_sub(kept.len()))
-        .filter_map(pinned_entry)
-        .collect();
+    let mut entries = Vec::new();
+    let mut written = Vec::new();
+    for id in ours.iter().take(MAX_PINS.saturating_sub(kept.len())) {
+        if let Some(entry) = pinned_entry(id) {
+            entries.push(entry);
+            written.push(id.clone());
+        }
+    }
     for (at, entry) in kept {
         entries.insert(at.min(entries.len()), entry);
     }
-    entries
+    (entries, written)
 }
 
 fn pinned_entry(id: &ConversationId) -> Option<Vec<u8>> {
     use presage::libsignal_service::prelude::ProtobufMessage as _;
     use presage::proto::account_record::{PinnedConversation, pinned_conversation};
     let identifier = if let Some(service_id) = id.contact_id() {
+        let binary = ServiceId::parse_from_service_id_string(service_id)
+            .map(|id| id.service_id_binary())
+            .unwrap_or_default();
         Pinned::Contact(pinned_conversation::Contact {
             service_id: service_id.to_owned(),
+            service_id_binary: binary,
             ..Default::default()
         })
     } else {
@@ -1556,15 +1598,17 @@ mod tests {
         let b = "1c3e0d3a-7a5f-4f6b-9a0e-2b8f0c7d6e5a";
         let phone = [contact(a), release_notes.clone()];
         let ours = [ConversationId::contact(b), ConversationId::contact(a)];
-        let entries = pinned_entries(&phone, &ours);
+        let (entries, written) = pinned_entries(&phone, &ours);
         assert_eq!(entries.len(), 3);
+        assert_eq!(written, ours);
         assert_eq!(entries[1], release_notes.encode_to_vec());
         // Room for the phone's first: ours are cut, not theirs.
         let many: Vec<_> = (0..5)
             .map(|n| ConversationId::contact(&format!("9d0652a3-dcc3-4d11-975f-74d6159873{n:02}")))
             .collect();
-        let entries = pinned_entries(&phone, &many);
+        let (entries, written) = pinned_entries(&phone, &many);
         assert_eq!(entries.len(), MAX_PINS);
+        assert_eq!(written.len(), MAX_PINS - 1);
         assert!(entries.contains(&release_notes.encode_to_vec()));
     }
 

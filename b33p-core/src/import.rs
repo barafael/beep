@@ -658,16 +658,13 @@ impl crate::Classified for ImportError {
 /// import of a long history take minutes. Signal-Desktop saves 10,000 at a time.
 pub(crate) const BATCH: usize = 1000;
 
-/// Stores records in transactions of [`BATCH`] messages. When the disappearing messages go is
-/// b33p's own table, another connection to the same database, so it is written after each
-/// commit rather than inside the transaction, whose write lock it would wait for.
-///
-/// Dropped before [`Self::finish`], the open transaction is rolled back: what was committed
-/// before stays, and importing again stores it once (see [`store`]).
+/// Stores records in transactions of [`BATCH`] messages. Disappearing-message expiries are
+/// committed to b33p's table *before* the batch's messages are committed to presage's store,
+/// so a crash or skip can never leave an imported disappearing message without its expiry row.
 pub(crate) struct Writer<'a> {
     store: &'a SqliteStore,
     tables: &'a crate::local::LocalStore,
-    open: Option<SqliteStore>,
+    pending: Vec<Record>,
     messages: usize,
     expiries: HashMap<crate::ConversationId, Vec<(crate::MessageRef, u64)>>,
 }
@@ -677,13 +674,13 @@ impl<'a> Writer<'a> {
         Self {
             store,
             tables,
-            open: None,
+            pending: Vec::new(),
             messages: 0,
             expiries: HashMap::new(),
         }
     }
 
-    /// Stores `record`, committing once [`BATCH`] messages are in the transaction.
+    /// Buffers `record`, committing once [`BATCH`] messages have accumulated.
     pub(crate) async fn write(&mut self, record: Record) -> Result<(), ImportError> {
         if let Record::Expiry {
             thread,
@@ -699,16 +696,7 @@ impl<'a> Writer<'a> {
             return Ok(());
         }
         let message = matches!(record, Record::Message { .. });
-        let transaction = match &mut self.open {
-            Some(transaction) => transaction,
-            open @ None => open.insert(self.store.transaction().await.map_err(|source| {
-                ImportError::Transaction {
-                    what: "begin",
-                    source,
-                }
-            })?),
-        };
-        store(transaction, self.tables, record).await?;
+        self.pending.push(record);
         if message {
             self.messages += 1;
             if self.messages >= BATCH {
@@ -718,13 +706,32 @@ impl<'a> Writer<'a> {
         Ok(())
     }
 
-    /// Commits what is written, then keeps when its disappearing messages go.
+    /// Commits what is buffered, writing expiries before messages.
     pub(crate) async fn finish(mut self) -> Result<(), ImportError> {
         self.commit().await
     }
 
     async fn commit(&mut self) -> Result<(), ImportError> {
-        if let Some(transaction) = self.open.take() {
+        for (conversation, expiries) in std::mem::take(&mut self.expiries) {
+            if let Err(source) = self.tables.set_expiries(&conversation, &expiries).await {
+                return Err(ImportError::Expiry {
+                    conversation,
+                    source,
+                });
+            }
+        }
+        if !self.pending.is_empty() {
+            let mut transaction =
+                self.store
+                    .transaction()
+                    .await
+                    .map_err(|source| ImportError::Transaction {
+                        what: "begin",
+                        source,
+                    })?;
+            for record in self.pending.drain(..) {
+                store(&mut transaction, self.tables, record).await?;
+            }
             transaction
                 .commit()
                 .await
@@ -734,14 +741,6 @@ impl<'a> Writer<'a> {
                 })?;
         }
         self.messages = 0;
-        for (conversation, expiries) in std::mem::take(&mut self.expiries) {
-            if let Err(source) = self.tables.set_expiries(&conversation, &expiries).await {
-                return Err(ImportError::Expiry {
-                    conversation,
-                    source,
-                });
-            }
-        }
         Ok(())
     }
 }
