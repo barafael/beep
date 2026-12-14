@@ -210,10 +210,17 @@ async fn deliver(
     body: ContentBody,
     timestamp: u64,
 ) -> Result<(), SendError> {
-    if let Thread::Group(key) = thread {
-        let names = held_members(manager, ctx, key).await;
-        if !names.is_empty() {
-            return Err(SendError::MembersHeld { names });
+    match thread {
+        Thread::Group(key) => {
+            let names = held_members(manager, ctx, key).await;
+            if !names.is_empty() {
+                return Err(SendError::MembersHeld { names });
+            }
+        }
+        Thread::Contact(who) => {
+            if ctx.trust.borrow().get(who) == Some(&crate::Trust::Changed) {
+                return Err(SendError::Untrusted { who: *who });
+            }
         }
     }
     let sent = send_to(&ctx.outbox, thread, body, timestamp).await;

@@ -1368,11 +1368,18 @@ async fn on_typing(
 
 /// Whether `who` takes part in `conversation`: it is the chat with them, or a group they are
 /// in. A chat started by phone number is keyed by the number's identity (PNI), while the
-/// person answers from their account (ACI), which the store doesn't tie to it; such a chat
-/// counts as theirs.
+/// person answers from their account (ACI); allow an ACI only when both resolve to the same
+/// phone number in the store so an unrelated sender cannot spoof receipts onto a PNI chat.
 async fn is_party(manager: &Mgr, conversation: &ConversationId, who: ServiceId) -> bool {
     match thread_of(conversation) {
-        Some(Thread::Contact(contact)) => contact == who || matches!(contact, ServiceId::Pni(_)),
+        Some(Thread::Contact(contact)) if contact == who => true,
+        Some(Thread::Contact(contact @ ServiceId::Pni(_))) => {
+            let Some(pni_number) = e164_of(manager, contact).await else {
+                return false;
+            };
+            e164_of(manager, who).await.as_deref() == Some(pni_number.as_str())
+        }
+        Some(Thread::Contact(_)) => false,
         Some(Thread::Group(key)) => is_member(manager, key, who).await,
         None => false,
     }

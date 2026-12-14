@@ -338,11 +338,14 @@ async fn take_over(
         DeviceId::new(1).expect("a device id"),
     );
     let since = now_millis().saturating_sub(1000);
-    let mut store = manager.store().aci_protocol_store();
-    store
-        .save_identity(&address, key)
-        .await
-        .map_err(|source| TrustError::TakeKey { who, source })?;
+    {
+        let _step = manager.session_lock().step().await;
+        let mut store = manager.store().aci_protocol_store();
+        store
+            .save_identity(&address, key)
+            .await
+            .map_err(|source| TrustError::TakeKey { who, source })?;
+    }
     // Under presage's session lock, so that no decryption or send runs into it.
     if let Err(error) = manager.clear_sessions(&who).await {
         warn!(error = %crate::scrub::chain(&error), "failed to drop the sessions on their old key");
@@ -416,9 +419,18 @@ pub(super) async fn remember_verification(
     let address = ProtocolAddress::new(aci.clone(), DeviceId::new(1).expect("a device id"));
     let mut current = identity_of(manager, who).await;
     if verifier != Verifier::Here && current.as_ref() != Some(key) {
-        let mut store = manager.store().aci_protocol_store();
-        match store.save_identity(&address, key).await {
-            Ok(_) => current = identity_of(manager, who).await,
+        let saved = {
+            let _step = manager.session_lock().step().await;
+            let mut store = manager.store().aci_protocol_store();
+            store.save_identity(&address, key).await
+        };
+        match saved {
+            Ok(_) => {
+                if let Err(error) = manager.clear_sessions(&who).await {
+                    warn!(error = %crate::scrub::chain(&error), "failed to drop sessions after taking over a key verified on another device");
+                }
+                current = identity_of(manager, who).await;
+            }
             Err(error) => {
                 warn!(error = %crate::scrub::chain(&error), "failed to take over a key verified on another device")
             }
@@ -496,12 +508,13 @@ pub(super) async fn pin_verified(
 ) {
     use presage::{libsignal_service::protocol::IdentityKey, proto::verified::State};
     let pinned = match verification.state {
-        State::Verified => match IdentityKey::decode(&verification.identity_key) {
-            Ok(key) => manager.store().pin_identity(&who, &key).await,
-            Err(_) => return,
-        },
+        State::Verified | State::Unverified => {
+            match IdentityKey::decode(&verification.identity_key) {
+                Ok(key) => manager.store().pin_identity(&who, &key).await,
+                Err(_) => return,
+            }
+        }
         State::Default => manager.store().unpin_identity(&who).await,
-        State::Unverified => return,
     };
     if let Err(error) = pinned {
         warn!(error = %crate::scrub::chain(&error), "failed to pin or unpin a verified safety number");
