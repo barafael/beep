@@ -280,6 +280,20 @@ pub(super) fn outgoing(command: &Command) -> bool {
     )
 }
 
+/// The timestamp Signal's apps expect on the wire when naming `target` in a reaction, edit, or
+/// delete-for-everyone: its latest edit's timestamp if edited, otherwise its original timestamp.
+async fn wire_target_timestamp(
+    ctx: &Ctx,
+    conversation: &ConversationId,
+    target: &MessageRef,
+) -> u64 {
+    or_logged(
+        ctx.tables.latest_edit(conversation, target).await,
+        "edit times",
+    )
+    .unwrap_or(target.timestamp)
+}
+
 /// The message `original` names (its conversation, and it there), as stored: what only it has
 /// of what is forwarded, a sticker's pack and a link's preview. `None` if it isn't stored.
 async fn forwarded_original(
@@ -463,13 +477,14 @@ async fn handle_command(
             remove,
         } => {
             let thread = thread(&conversation)?;
+            let target_ts = wire_target_timestamp(ctx, &conversation, &target).await;
             let message = DataMessage {
                 reaction: Some(presage::proto::data_message::Reaction {
                     emoji: Some(emoji.clone()),
                     remove: Some(remove),
                     target_author_aci: Some(target.author_id.clone()),
                     target_author_aci_binary: aci_binary(&target.author_id),
-                    target_sent_timestamp: Some(target.timestamp),
+                    target_sent_timestamp: Some(target_ts),
                 }),
                 ..Default::default()
             };
@@ -1055,15 +1070,8 @@ async fn handle_command(
             {
                 data.preview.push(sent);
             }
-            send_edit(
-                manager,
-                ctx,
-                &thread,
-                target.timestamp,
-                data.clone(),
-                timestamp,
-            )
-            .await?;
+            let target_ts = wire_target_timestamp(ctx, &conversation, &target).await;
+            send_edit(manager, ctx, &thread, target_ts, data.clone(), timestamp).await?;
             // For after a restart; the state keeps the text before by itself.
             ctx.tables
                 .record_edit(&conversation, &target, timestamp, &previous)
@@ -1120,9 +1128,10 @@ async fn handle_command(
         } => {
             let thread = thread(&conversation)?;
             let kept = super::history::kept_of_target(manager.store(), &thread, &target).await;
+            let target_ts = wire_target_timestamp(ctx, &conversation, &target).await;
             let message = DataMessage {
                 delete: Some(Delete {
-                    target_sent_timestamp: Some(target.timestamp),
+                    target_sent_timestamp: Some(target_ts),
                 }),
                 ..Default::default()
             };
