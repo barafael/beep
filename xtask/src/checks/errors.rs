@@ -34,12 +34,10 @@ const KNOWN: [&str; 7] = [
 ];
 
 /// The ERROR lines of every b33p's log not among the known, each with its b33p's name.
-pub(super) fn found(containers: &Pod) -> Vec<String> {
+pub(super) fn found(containers: &Pod) -> Result<Vec<String>, crate::pod::PodError> {
     let mut unexpected = Vec::new();
     for b33p in containers.b33ps() {
-        let Ok(log) = containers.log(b33p) else {
-            continue;
-        };
+        let log = containers.log(b33p)?;
         let name = b33p.name();
         unexpected.extend(
             log.lines()
@@ -48,7 +46,7 @@ pub(super) fn found(containers: &Pod) -> Vec<String> {
                 .map(|line| format!("{name}: {line}")),
         );
     }
-    unexpected
+    Ok(unexpected)
 }
 
 /// tracing's level in b33p's lines (` ERROR `), and cage's (`[ERROR]`).

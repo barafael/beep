@@ -34,7 +34,7 @@ jobs:
           cargo_version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             version=${GITHUB_REF_NAME#v}
-            if [[ "$version" != "$cargo_version"* ]]; then
+            if [[ "$version" != "$cargo_version" && "$version" != "$cargo_version"-* ]]; then
               echo "::error::tag $GITHUB_REF_NAME doesn't match Cargo.toml's version $cargo_version"
               exit 1
             fi
@@ -298,8 +298,8 @@ jobs:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
           if [[ -z "$B33P_MINISIGN_KEY" ]]; then
-            echo "::notice::B33P_MINISIGN_KEY isn't set: the release isn't signed, and installed copies won't take it as an update"
-            exit 0
+            echo "::error::B33P_MINISIGN_KEY isn't set: refusing to publish an unsigned tag release"
+            exit 1
           fi
           sudo apt-get update -q
           sudo apt-get install -y -q minisign

@@ -1452,7 +1452,7 @@ fn write_free_file_in(
         {
             Ok(mut file) => {
                 if let Err(source) = file.write_all(data) {
-                    let _ = std::fs::remove_file(&candidate);
+                    std::fs::remove_file(&candidate).ok();
                     return Err(AttachmentError::Write {
                         path: candidate,
                         source,

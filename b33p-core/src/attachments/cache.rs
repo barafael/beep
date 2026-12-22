@@ -174,7 +174,7 @@ impl Cache {
     }
 
     /// Removes the originals used longest ago until they take at most `limit` bytes, and caps
-    /// shown thumbnails at [`MAX_SHOWN_BYTES`] so the cache cannot grow without bound.
+    /// shown thumbnails at 512 MiB so the cache cannot grow without bound.
     pub(crate) fn trim(&self, limit: u64) {
         const MAX_SHOWN_BYTES: u64 = 512 * 1024 * 1024;
         self.trim_kind(Entry::Original, limit);

@@ -121,8 +121,9 @@ Pull request states as of 2026-11-22, and what moved by 2026-12-04 (each project
   - Merged or settled upstream: #442, #446, #454, #460 merged; #443 closed, replaced by
     upstream's #502; #445 closed, fixed by libsignal-service-rs #474; #464 closed, parked by
     gferon until sending moves to gRPC.
-  - No pull request yet, to offer: `send_story_to_list` (on `pr/story-list-send`), a thread's
-    messages found by `ts BETWEEN` through b33p's index.
+  - Newly offered: #528 (`thread_messages_thread_ts_sender` index and `ts BETWEEN`) and #529
+    (`ContentsStore::delete_messages` returning deleted `Content`s).
+  - No pull request yet, to offer: `send_story_to_list` (on `pr/story-list-send`).
   - b33p's own unless upstream wants it: `Manager::server_alerts`, and building on our
     libsignal-service fork.
   - 2026-12-04: upstream main still 529da9b, no reviews since. #447, #448, #476 and #499 had

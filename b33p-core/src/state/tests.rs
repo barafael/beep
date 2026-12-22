@@ -4922,7 +4922,7 @@ fn readers_batched_with_delivery_still_requests_full_row_redraw() {
         reactions: vec![],
         older: None,
     });
-    let _ = state.take_changed_rows();
+    drop(state.take_changed_rows());
     let update = state.apply_all([
         Event::Delivered {
             conversation: cid.clone(),

@@ -41,6 +41,13 @@ jobs:
       # workspace-wide runs turn `signal` on by unifying features, which hides a missing cfg.
       - run: cargo clippy -p b33p-core --all-targets --locked --no-default-features -- -D warnings
       - run: cargo test --workspace --locked
+      - run: cargo test -p b33p-slint --features harness --locked
+      - name: Check and test testbox workspaces
+        run: |
+          for manifest in testbox/*/Cargo.toml; do
+            CARGO_TARGET_DIR=target/testbox-workspaces cargo clippy --manifest-path "$manifest" --all-targets --all-features --locked -- -D warnings
+            CARGO_TARGET_DIR=target/testbox-workspaces cargo test --manifest-path "$manifest" --all-features --locked
+          done
       # BoringSSL (contact discovery) can't be linked next to OpenSSL's libcrypto, so SQLCipher must
       # build with the crypto provider in pure Rust (Cargo.toml); without that feature, libsqlite3-sys
       # links the system's libcrypto without a word.

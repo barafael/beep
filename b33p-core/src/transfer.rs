@@ -240,7 +240,7 @@ async fn download(
     Ok(())
 }
 
-/// Decrypts the archive and imports it frame by frame, [`import::BATCH`] messages a
+/// Decrypts the archive and imports it frame by frame, [`crate::import::BATCH`] messages a
 /// transaction. `FramesReader` checks the HMAC over the whole file before handing out any frame,
 /// so nothing unauthenticated is stored.
 async fn import_archive(

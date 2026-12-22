@@ -561,14 +561,12 @@ impl Tally<'_> {
             Ok(self.reported.none_new("lost", lost)?)
         });
         checks.record("no client crashed", || {
-            Ok(self
-                .reported
-                .none_new("crashed", crashed::found(self.containers))?)
+            let crashed = crashed::found(self.containers)?;
+            Ok(self.reported.none_new("crashed", crashed)?)
         });
         checks.record("b33p logged no unexpected error", || {
-            Ok(self
-                .reported
-                .none_new("unexpected errors", errors::found(self.containers))?)
+            let errors = errors::found(self.containers)?;
+            Ok(self.reported.none_new("unexpected errors", errors)?)
         });
         println!(
             "{name}: {} passed, {} failed, in {:.0} s",

@@ -450,6 +450,35 @@ pub(super) fn desktop(checks: &mut Checks, linked: &mut LinkedBox<'_>) -> Result
         })?)
     });
 
+    let multi_v0 = "testbox desktop: multi-edit v0";
+    let multi_v1 = "testbox desktop: multi-edit v1";
+    let multi_v2 = "testbox desktop: multi-edit v2";
+    checks.record("a second edit from b33p reaches Desktop", || {
+        type_and_send(b33p, multi_v0)?;
+        desktop_shows(desktop, multi_v0)?;
+        let first = outgoing_index(b33p, multi_v0)?;
+        edit(b33p, first, multi_v1)?;
+        desktop_shows(desktop, multi_v1)?;
+        let second = outgoing_index(b33p, multi_v1)?;
+        edit(b33p, second, multi_v2)?;
+        Ok(desktop_shows(desktop, multi_v2)?)
+    });
+
+    checks.record(
+        "a reaction from b33p on its twice-edited message reaches Desktop",
+        || {
+            let index = outgoing_index(b33p, multi_v2)?;
+            b33p.act(Action::React {
+                index,
+                emoji: "👍".to_owned(),
+            })?;
+            Ok(desktop.call(drivers::Desktop::WaitForReaction {
+                text: multi_v2.to_owned(),
+                timeout_ms: PATIENCE_MS,
+            })?)
+        },
+    );
+
     Ok(())
 }
 

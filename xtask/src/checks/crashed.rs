@@ -8,12 +8,10 @@ use crate::pod::Pod;
 const KILLED: &str = "exited: signal:";
 
 /// The lines of the clients' logs that say one ended by a signal.
-pub(super) fn found(containers: &Pod) -> Vec<String> {
+pub(super) fn found(containers: &Pod) -> Result<Vec<String>, crate::pod::PodError> {
     let mut crashed = Vec::new();
     for screen in containers.all_screens() {
-        let Ok(log) = containers.log(screen) else {
-            continue;
-        };
+        let log = containers.log(screen)?;
         let name = screen.name();
         crashed.extend(
             log.lines()
@@ -21,5 +19,5 @@ pub(super) fn found(containers: &Pod) -> Vec<String> {
                 .map(|line| format!("{name}: {line}")),
         );
     }
-    crashed
+    Ok(crashed)
 }
