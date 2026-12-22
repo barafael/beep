@@ -129,12 +129,14 @@ libsqlite3-sys = { version = "0.36.0", git = "https://github.com/barafael/rusqli
 # receipts setting at linking, #510); 2026-11-30 with fix/grpc-timeouts (a send to a server that
 # took TCP but never answered TLS hung for minutes); 2026-12-02 with
 # fix/session-without-current-state (two sessions started at once deadlocked, and the sender then
-# deleted the session the peer was still writing on). The branches before are tags
-# integration/2026-11-28-f9690af3e, integration/2026-11-30-a84a950da and
-# integration/2026-12-02-e1f316836.
+# deleted the session the peer was still writing on); 2026-12-22 on upstream main e4b545d58 (the
+# envelope ack handle, #442, and the aws-lc-rs crypto provider, #512). The branches before are
+# tags integration/2026-11-28-f9690af3e, integration/2026-11-30-a84a950da,
+# integration/2026-12-02-e1f316836, integration/2026-12-04-a6e744266 and
+# integration/2026-12-22-184f02881.
 # Drop this once they have landed and presage takes them up.
 [patch."https://github.com/whisperfish/libsignal-service-rs"]
-libsignal-service = { git = "https://github.com/barafael/libsignal-service-rs", rev = "a6e744266250d9c1271f90d87ad7e26933a1b0c0" }
+libsignal-service = { git = "https://github.com/barafael/libsignal-service-rs", rev = "8ebf13dc02109a8fcea02be9334d4640694f4589" }
 
 # Debug builds (the testbox's among them) with the crypto optimized: unoptimized, decrypting a
 # large attachment took minutes, and ML-KEM can overflow the stack when
