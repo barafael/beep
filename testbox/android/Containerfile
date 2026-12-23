@@ -91,7 +91,7 @@ RUN sdkmanager --sdk_root="$ANDROID_HOME" "system-images;android-35;default;x86_
     && unzip -q /tmp/emulator.zip -d "$ANDROID_HOME" \
     && mv /tmp/package.xml "$ANDROID_HOME/emulator/" \
     && rm /tmp/emulator.zip
-RUN { grep -qx "Pkg.Revision=37.0.1" "$ANDROID_HOME/platform-tools/source.properties" \
+RUN { grep -qx "Pkg.Revision=37.0.3" "$ANDROID_HOME/platform-tools/source.properties" \
     && grep -qx "Pkg.Revision=37.2.13" "$ANDROID_HOME/emulator/source.properties" \
     && grep -qx "Pkg.Revision=2" "$ANDROID_HOME/system-images/android-35/default/x86_64/source.properties"; } \
     || { echo "a revision moved; found:"; grep -H "^Pkg.Revision=" "$ANDROID_HOME/platform-tools/source.properties" \
