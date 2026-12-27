@@ -11,6 +11,10 @@ ignore = [
     # chrono unmaintained (2026-11): libsignal, presage, libsignal-service and Slint all
     # use it, so b33p's own use going wouldn't take it out. Revisit when they move (to jiff).
     { id = "RUSTSEC-2026-0543", reason = "used throughout libsignal, presage and Slint" },
+    # zbus < 6.0 stops reading on an unknown D-Bus header field/flag (a system-bus DoS vector;
+    # b33p only connects to the user's session bus). Slint, accesskit, ksni, mundy and
+    # secret-service still require zbus ^5; drop once they move to zbus 6.
+    { id = "RUSTSEC-2026-0724", reason = "fixed in zbus 6; Slint, accesskit, ksni, mundy and secret-service pin zbus 5, and b33p only uses the session bus" },
 ]
 
 [licenses]
