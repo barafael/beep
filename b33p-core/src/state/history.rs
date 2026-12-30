@@ -288,17 +288,6 @@ impl ChatState {
         noted
     }
 
-    /// The selected conversation's history counted per `span`; see [`timeline::buckets`].
-    /// Bucket indexes point into [`ChatState::messages`].
-    pub fn activity(&self, span: timeline::Span) -> Vec<timeline::Bucket> {
-        timeline::buckets(self.selected_history(), span)
-    }
-
-    /// The span that suits an overview of the selected conversation.
-    pub fn activity_span(&self) -> timeline::Span {
-        timeline::Span::fitting(self.selected_history())
-    }
-
     pub(super) fn selected_history(&self) -> &[ChatMessage] {
         self.selected
             .as_ref()

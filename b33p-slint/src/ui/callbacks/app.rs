@@ -64,7 +64,6 @@ pub(super) fn wire(window: &AppWindow, shared: &Rc<Shared>) {
                 .global::<Prefs>()
                 .set_font_scale(settings.text_size.scale());
             shared.apply_settings(settings);
-            render_activity(&window, &shared.chat.borrow());
         }
     });
     window.on_back({

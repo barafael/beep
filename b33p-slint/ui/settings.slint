@@ -52,8 +52,6 @@ export component SettingsPage inherits Rectangle {
     in-out property <bool> show-avatars;
     in-out property <bool> notifications;
     in-out property <int> notification-content;
-    in-out property <bool> show-activity;
-    in-out property <bool> show-calendar;
     in-out property <bool> close-to-tray;
     in property <bool> update-supported;
     in-out property <bool> check-updates;
@@ -178,21 +176,6 @@ export component SettingsPage inherits Rectangle {
                         label: "Profile pictures";
                         hint: "Show contacts' and groups' pictures instead of initials.";
                         checked <=> root.show-avatars;
-                        toggled => { root.changed-settings(); }
-                    }
-
-                    Rectangle { height: Theme.space-s; }
-                    SectionTitle { text: "Chats"; }
-                    SwitchRow {
-                        label: "Activity strip";
-                        hint: "A bar beside each chat showing when you wrote, and how much. Click it to jump there.";
-                        checked <=> root.show-activity;
-                        toggled => { root.changed-settings(); }
-                    }
-                    SwitchRow {
-                        label: "Activity calendar";
-                        hint: "A button above each chat opens a calendar of it, year by year. Click a day to go there.";
-                        checked <=> root.show-calendar;
                         toggled => { root.changed-settings(); }
                     }
 

@@ -542,7 +542,7 @@ fn perform(shared: &Rc<Shared>, action: Action) -> Result<bool, AgentError> {
                     Update::default(),
                 )
             });
-            window(shared)?.show_part("stories", true, &shared.chat.borrow())?;
+            window(shared)?.show_part("stories", true)?;
             sent
         }
         Action::StepStory { by } => {
@@ -768,7 +768,7 @@ fn perform(shared: &Rc<Shared>, action: Action) -> Result<bool, AgentError> {
         Action::RenameDevice { name } => shared.rename_device(&name),
         Action::Show { what, open } => {
             let window = window(shared)?;
-            window.show_part(&what, open, &shared.chat.borrow())?;
+            window.show_part(&what, open)?;
             shared.refresh(Update::default());
             false
         }
@@ -785,8 +785,6 @@ fn perform(shared: &Rc<Shared>, action: Action) -> Result<bool, AgentError> {
             show_avatars,
             notifications,
             notification_content,
-            show_activity,
-            show_calendar,
             close_to_tray,
             read_receipts,
             typing_indicators,
@@ -814,12 +812,6 @@ fn perform(shared: &Rc<Shared>, action: Action) -> Result<bool, AgentError> {
             }
             if let Some(value) = notifications {
                 settings.notifications = value;
-            }
-            if let Some(value) = show_activity {
-                settings.show_activity = value;
-            }
-            if let Some(value) = show_calendar {
-                settings.show_calendar = value;
             }
             if let Some(value) = close_to_tray {
                 settings.close_to_tray = value;
@@ -1177,8 +1169,6 @@ fn snapshot(chat: &ChatState, settings: &Settings, window: Option<&ui::Window>) 
             show_avatars: settings.show_avatars,
             notifications: settings.notifications,
             notification_content: settings.notification_content.into(),
-            show_activity: settings.show_activity,
-            show_calendar: settings.show_calendar,
             close_to_tray: settings.close_to_tray,
             read_receipts: settings.preferences.read_receipts,
             typing_indicators: settings.preferences.typing_indicators,

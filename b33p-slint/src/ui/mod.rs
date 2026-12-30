@@ -8,7 +8,6 @@ use b33p_core::state::{
     self, AttachmentState, ChatState, Connection, ConversationView, MessageView, MessagesUpdate,
     SaveState, Update,
 };
-use b33p_core::timeline::{self, Stretch};
 use b33p_core::{
     Attachment, AttachmentContent, AttachmentId, AttachmentKind, Backend, ConversationId, Delivery,
     Failure, HistoryTransfer, SyncStage, Unsent,
@@ -321,18 +320,12 @@ impl Window {
     /// Opens or closes what only the window keeps open, as its own buttons do; see the
     /// harness's `show` action.
     #[cfg(all(feature = "harness", target_family = "unix"))]
-    pub fn show_part(&self, what: &str, open: bool, chat: &ChatState) -> Result<(), HarnessError> {
+    pub fn show_part(&self, what: &str, open: bool) -> Result<(), HarnessError> {
         let window = &self.0;
         match what {
             "settings" => window.global::<Prefs>().set_settings_open(open),
             "stories" => window.global::<Panels>().set_stories_open(open),
             "story_composer" => window.global::<Panels>().set_story_composer_open(open),
-            "calendar" => {
-                if open {
-                    render_calendar(window, chat);
-                }
-                window.global::<OpenChat>().set_calendar_open(open);
-            }
             "unlink" | "start_over" | "leave_group" => {
                 window.global::<Account>().set_confirm(match (what, open) {
                     (_, false) => Confirm::None,
@@ -377,8 +370,6 @@ fn show_settings(window: &AppWindow, settings: &Settings) {
     prefs.set_screen_security_supported(crate::capture::SUPPORTED);
     prefs.set_start_with_system(crate::autostart::enabled());
     prefs.set_font_scale(settings.text_size.scale());
-    prefs.set_show_activity(settings.show_activity);
-    prefs.set_show_calendar(settings.show_calendar);
 }
 
 /// The choices of the settings page, over `current`: what the page doesn't show (the device's
@@ -393,8 +384,6 @@ fn read_settings(window: &AppWindow, current: &Settings) -> Settings {
         show_avatars: prefs.get_show_avatars(),
         notifications: prefs.get_notifications(),
         notification_content: at_index(NotificationContent::ALL, prefs.get_notification_content()),
-        show_activity: prefs.get_show_activity(),
-        show_calendar: prefs.get_show_calendar(),
         close_to_tray: prefs.get_close_to_tray(),
         screen_security: prefs.get_screen_security(),
         check_updates: prefs.get_check_updates(),
@@ -560,8 +549,6 @@ fn close_front(shared: &Rc<Shared>, window: &AppWindow) -> bool {
         chat.close_media();
     } else if chat.chat_search().is_some() {
         chat.close_chat_search();
-    } else if window.global::<OpenChat>().get_calendar_open() {
-        window.global::<OpenChat>().set_calendar_open(false);
     } else if chat.editing().is_some() {
         chat.cancel_edit();
         window.global::<Composer>().set_draft(chat.draft().into());

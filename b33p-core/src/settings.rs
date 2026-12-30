@@ -130,10 +130,6 @@ pub struct Settings {
     /// Desktop notifications for incoming messages.
     pub notifications: bool,
     pub notification_content: NotificationContent,
-    /// A strip beside a chat showing when it was active. Off unless chosen.
-    pub show_activity: bool,
-    /// A button above a chat opening a year-by-year calendar of it. Off unless chosen.
-    pub show_calendar: bool,
     /// Closing the window leaves b33p running in the tray, still receiving messages.
     pub close_to_tray: bool,
     /// Keep the window out of screenshots, screen sharing and Windows Recall (Windows only),
@@ -163,8 +159,6 @@ impl Default for Settings {
             show_avatars: true,
             notifications: true,
             notification_content: NotificationContent::default(),
-            show_activity: false,
-            show_calendar: false,
             close_to_tray: true,
             screen_security: true,
             check_updates: false,
@@ -285,8 +279,6 @@ impl Settings {
                     &mut settings.notification_content,
                     NotificationContent::from_key(value),
                 ),
-                ("show_activity", _) => set(&mut settings.show_activity, flag),
-                ("show_calendar", _) => set(&mut settings.show_calendar, flag),
                 ("close_to_tray", _) => set(&mut settings.close_to_tray, flag),
                 ("screen_security", _) => set(&mut settings.screen_security, flag),
                 ("check_updates", _) => set(&mut settings.check_updates, flag),
@@ -315,8 +307,7 @@ impl Settings {
     fn to_text(&self) -> String {
         format!(
             "theme = {}\naccent = {}\ntext_size = {}\nanimations = {}\nshow_avatars = {}\nnotifications = {}\n\
-             notification_content = {}\nshow_activity = {}\nshow_calendar = {}\n\
-             close_to_tray = {}\nscreen_security = {}\ncheck_updates = {}\n\
+             notification_content = {}\nclose_to_tray = {}\nscreen_security = {}\ncheck_updates = {}\n\
              read_receipts = {}\ntyping_indicators = {}\nlink_previews = {}\nsync_to_phone = {}\n\
              high_quality_pictures = {}\n",
             self.theme.key(),
@@ -326,8 +317,6 @@ impl Settings {
             self.show_avatars,
             self.notifications,
             self.notification_content.key(),
-            self.show_activity,
-            self.show_calendar,
             self.close_to_tray,
             self.screen_security,
             self.check_updates,
@@ -425,8 +414,6 @@ mod tests {
             show_avatars: false,
             notifications: false,
             notification_content: NotificationContent::NameOnly,
-            show_activity: true,
-            show_calendar: true,
             close_to_tray: false,
             screen_security: false,
             check_updates: true,

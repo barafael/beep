@@ -1336,7 +1336,7 @@ fn history(id: &ConversationId, started: u64) -> Vec<ChatMessage> {
                 )
             },
         ],
-        // A long history, to page through, after years of it for the activity strip.
+        // A long history, to page through, after years of it.
         "bob" => {
             let mut messages = years_of_bob(started);
             messages.extend((0..250u64).map(|n| {
@@ -1498,8 +1498,8 @@ fn history(id: &ConversationId, started: u64) -> Vec<ChatMessage> {
     }
 }
 
-/// About four years with Bob, busy at times and silent for one: a long history for the
-/// activity strip. Made up the same way every time.
+/// About four years with Bob, busy at times and silent for one: a long history. Made up the
+/// same way every time.
 fn years_of_bob(started: u64) -> Vec<ChatMessage> {
     const DAY: u64 = 24 * 60 * 60 * 1000;
     // (from days ago, until days ago, messages a day)

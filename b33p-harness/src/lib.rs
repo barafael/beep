@@ -555,7 +555,7 @@ pub enum Action {
     },
     /// Opens (or closes) what only the window keeps open, as its buttons do: "settings",
     /// "stories" (the viewer, which closes again without a story to show), "story_composer",
-    /// "calendar", or the dialogs that ask first: "unlink", "start_over", "leave_group".
+    /// or the dialogs that ask first: "unlink", "start_over", "leave_group".
     Show {
         what: String,
         open: bool,
@@ -579,8 +579,6 @@ pub struct SettingsChange {
     pub show_avatars: Option<bool>,
     pub notifications: Option<bool>,
     pub notification_content: Option<NotificationContent>,
-    pub show_activity: Option<bool>,
-    pub show_calendar: Option<bool>,
     pub close_to_tray: Option<bool>,
     pub read_receipts: Option<bool>,
     pub typing_indicators: Option<bool>,
@@ -946,8 +944,6 @@ pub struct SettingsSnapshot {
     pub show_avatars: bool,
     pub notifications: bool,
     pub notification_content: NotificationContent,
-    pub show_activity: bool,
-    pub show_calendar: bool,
     pub close_to_tray: bool,
     pub read_receipts: bool,
     pub typing_indicators: bool,

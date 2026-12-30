@@ -1,7 +1,7 @@
 import { Button, ComboBox, LineEdit, ListView, ScrollView, Spinner } from "std-widgets.slint";
 import { Motion, Theme } from "theme.slint";
 import { EmojiPicker } from "emoji.slint";
-import { ActivityItem, AttachmentItem, CalendarYear, CandidateItem, ConversationItem, MemberItem, MessageItem, RequestAnswer, RingItem, Screen, SearchResult, SharedItem, StickerRow, StoryItem, Confirm } from "types.slint";
+import { AttachmentItem, CandidateItem, ConversationItem, MemberItem, MessageItem, RequestAnswer, RingItem, Screen, SearchResult, SharedItem, StickerRow, StoryItem, Confirm } from "types.slint";
 import { MuteChoices, TextSelection, TimerChoices } from "globals.slint";
 import { Avatar, Banner, Busy, Caption, Chip, ConfirmDialog, Dialog, DialogButtons, DialogLayout, Display, EmptyState, FadeIn, Heading, Hint, Icon, IconButton, PanelHeader, PopIn, Popover, Pressable, SectionTitle, SendButton, SettingRow, Small, SwitchRow, Tab, Title } from "widgets.slint";
 import { ConversationMenu, ConversationRow } from "conversation-row.slint";
@@ -10,7 +10,6 @@ import { AttachmentView } from "attachment.slint";
 import { Bubble } from "bubble.slint";
 import { PinBar } from "pins.slint";
 import { PictureViewer, Viewer } from "viewer.slint";
-import { ActivityCalendar, ActivityStrip } from "activity.slint";
 import { FailedScreen, LinkScreen, PasswordScreen, SyncingScreen } from "screens.slint";
 import { SettingsPage } from "settings.slint";
 import { ChatListPane } from "chat-list.slint";
@@ -55,10 +54,6 @@ export component AppWindow inherits Window {
 
     property <string> confirm-message;
 
-    // By id: the open chat's place in the list changes as chats move. (A global's own
-    // changes can't be watched here, so these follow them.)
-    property <string> open-chat: ChatList.selected-id;
-    changed open-chat => { OpenChat.calendar-open = false; }
     property <length> platform-font-size;
     property <int> chosen-theme: Prefs.theme;
     property <int> chosen-accent: Prefs.accent;
@@ -278,8 +273,6 @@ export component AppWindow inherits Window {
                     show-avatars <=> Prefs.show-avatars;
                     notifications <=> Prefs.notifications;
                     notification-content <=> Prefs.notification-content;
-                    show-activity <=> Prefs.show-activity;
-                    show-calendar <=> Prefs.show-calendar;
                     close-to-tray <=> Prefs.close-to-tray;
                     screen-security <=> Prefs.screen-security;
                     screen-security-supported: Prefs.screen-security-supported;
@@ -433,18 +426,6 @@ export component AppWindow inherits Window {
                                 alignment: center;
                                 HorizontalLayout {
                                     spacing: Theme.space-xs;
-                                    if Prefs.show-calendar: IconButton {
-                                        icon: @image-url("@lucide/calendar.svg");
-                                        label: "Activity calendar";
-                                        active: OpenChat.calendar-open;
-                                        clicked => {
-                                            if OpenChat.calendar-open {
-                                                OpenChat.calendar-open = false;
-                                            } else {
-                                                OpenChat.open-calendar();
-                                            }
-                                        }
-                                    }
                                     IconButton {
                                         icon: @image-url("@lucide/search.svg");
                                         label: "Search this chat";
@@ -493,11 +474,11 @@ export component AppWindow inherits Window {
                     }
                     chat-area := Rectangle {
                         vertical-stretch: 1;
-                        // A panel covers the messages (search, details, media, the calendar): once it
-                        // has faded in, the list under it isn't drawn any more. It keeps its place,
-                        // and shows again at once when the panel closes.
-                        property <bool> covered: OpenChat.calendar-open || Panels.chat-search-open
-                            || Groups.details-open || Panels.media-open;
+                        // A panel covers the messages (search, details, media): once it has faded
+                        // in, the list under it isn't drawn any more. It keeps its place, and shows
+                        // again at once when the panel closes.
+                        property <bool> covered: Panels.chat-search-open || Groups.details-open
+                            || Panels.media-open;
                         property <bool> list-hidden;
                         changed covered => {
                             if !self.covered { self.list-hidden = false; }
@@ -506,12 +487,6 @@ export component AppWindow inherits Window {
                             interval: max(1ms, Motion.normal);
                             running: chat-area.covered && !chat-area.list-hidden;
                             triggered => { chat-area.list-hidden = true; }
-                        }
-                        // By position in the list: rows differ in height, so it lands near, not on.
-                        function jump(index: int) {
-                            message-list.content-y = max(message-list.visible-height - message-list.content-height,
-                                -index * message-list.content-height / max(1, OpenChat.messages.length));
-                            message-list.follow = message-list.content-y <= message-list.visible-height - message-list.content-height + 8px;
                         }
                         HorizontalLayout {
                             // A wheel turn animates the list's scroll, and its `scrolled` comes at
@@ -694,21 +669,11 @@ export component AppWindow inherits Window {
                                     select-through => { OpenChat.select-through(item.key); }
                                 }
                             }
-                            strip := ActivityStrip {
-                                visible: OpenChat.activity.length > 1;
-                                width: self.visible ? self.preferred-width : 0px;
-                                items: OpenChat.activity;
-                                // The average row: the list knows only its estimated total height.
-                                property <length> row-height: max(1px, message-list.content-height / max(1, OpenChat.messages.length));
-                                top: floor(-message-list.content-y / self.row-height);
-                                bottom: floor((message-list.visible-height - message-list.content-y) / self.row-height);
-                                jump(index) => { chat-area.jump(index); }
-                            }
                         }
                         // Scrolled up: a way back to the newest message, with how many came since.
                         if !message-list.follow && OpenChat.messages.length > 0 && !chat-area.covered: to-end := Popover {
                             property <int> unseen: message-list.appended - message-list.seen;
-                            x: parent.width - self.width - strip.width - Theme.space-l;
+                            x: parent.width - self.width - Theme.space-l;
                             y: parent.height - self.height - Theme.space-l;
                             width: 40px;
                             height: 40px;
@@ -733,15 +698,6 @@ export component AppWindow inherits Window {
                                     font-size: 1rem * Theme.caption;
                                     font-weight: 700;
                                 }
-                            }
-                        }
-                        if OpenChat.calendar-open: ActivityCalendar {
-                            years: OpenChat.calendar;
-                            summary: OpenChat.calendar-summary;
-                            close => { OpenChat.calendar-open = false; }
-                            jump(index) => {
-                                OpenChat.calendar-open = false;
-                                chat-area.jump(index);
                             }
                         }
                     if Panels.chat-search-open: FadeIn {

@@ -321,17 +321,6 @@ pub(super) fn wire(window: &AppWindow, shared: &Rc<Shared>) {
         let shared = shared.clone();
         move |id| shared.command(|chat| open_picture(chat, &id))
     });
-    window.global::<OpenChat>().on_open_calendar({
-        let shared = shared.clone();
-        let window = window.as_weak();
-        move || {
-            let Some(window) = window.upgrade() else {
-                return;
-            };
-            render_calendar(&window, &shared.chat.borrow());
-            window.global::<OpenChat>().set_calendar_open(true);
-        }
-    });
     window.global::<OpenChat>().on_open_link({
         let shared = shared.clone();
         move |link| {

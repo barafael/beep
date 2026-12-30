@@ -9,7 +9,6 @@ use std::{
 };
 
 use crate::settings::NotificationContent;
-use crate::timeline;
 use crate::{
     Attachment, AttachmentContent, AttachmentId, AttachmentKind, ChatMessage, ChatNotify,
     ChatSettings, Command, Conversation, ConversationId, Details, Event, Failure, FullPicture,

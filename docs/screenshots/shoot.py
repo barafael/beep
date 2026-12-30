@@ -125,7 +125,7 @@ def main():
     try:
         agent = Agent(sock)
         # Still pictures: nothing caught halfway through fading in.
-        agent.act("set_settings", theme=args.scheme, animations="off", show_calendar=True, show_activity=False)
+        agent.act("set_settings", theme=args.scheme, animations="off")
         agent.act("resize", width=args.width, height=args.height)
         chats = agent.wait_for(
             "the mock's chats",
@@ -166,10 +166,6 @@ def main():
         agent.act("open_media")
         shot("06-media", 1.0)
         agent.act("close_media")
-
-        agent.act("show", what="calendar", open=True)
-        shot("07-calendar")
-        agent.act("show", what="calendar", open=False)
 
         agent.act("open_chat_search")
         agent.act("search_chat", text="message")

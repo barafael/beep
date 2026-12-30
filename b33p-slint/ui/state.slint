@@ -1,7 +1,7 @@
 // What the window shows and does, by area: Rust sets these (`window.global::<…>()`) and
 // takes the callbacks; the components read them where they're shown.
 
-import { ReceiptItem, ActivityItem, AttachmentItem, CalendarYear, CandidateItem, Confirm, ConversationItem, MemberItem, MessageItem, RequestAnswer, RingItem, Screen, SearchResult, SharedItem, StickerRow, StoryItem } from "types.slint";
+import { ReceiptItem, AttachmentItem, CandidateItem, Confirm, ConversationItem, MemberItem, MessageItem, RequestAnswer, RingItem, Screen, SearchResult, SharedItem, StickerRow, StoryItem } from "types.slint";
 
 // The account and the screens before the chats: unlocking, linking, catching up, failures;
 // asking before what can't be undone.
@@ -76,8 +76,6 @@ export global Prefs {
     in-out property <bool> link-previews;
     in-out property <bool> sync-to-phone;
     in-out property <bool> high-quality-pictures;
-    in-out property <bool> show-activity;
-    in-out property <bool> show-calendar;
     // Updates (`updates.rs`): offered at all only by a Windows build with an update key,
     // running as the installed copy.
     in property <bool> update-supported;
@@ -166,13 +164,6 @@ export global OpenChat {
     callback show-pinned(int);
     // A while has passed: pins may have run out.
     callback check-pins;
-    // The open chat's activity strip; empty while the strip is off.
-    in property <[ActivityItem]> activity;
-    // The open chat's calendar, filled when it opens.
-    in-out property <bool> calendar-open;
-    in property <[CalendarYear]> calendar;
-    in property <string> calendar-summary;
-    callback open-calendar;
     callback open-attachment(string);
     callback open-link(string);
     // Messages are named by their `key`.

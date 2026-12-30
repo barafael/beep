@@ -51,9 +51,6 @@ pub(crate) fn set_up_models(window: &AppWindow) {
         .global::<Composer>()
         .set_mention_candidates(ModelRc::new(VecModel::<SharedString>::default()));
     window
-        .global::<OpenChat>()
-        .set_activity(ModelRc::new(VecModel::<ActivityItem>::default()));
-    window
         .global::<Composer>()
         .set_sticker_rows(ModelRc::new(VecModel::<StickerRow>::default()));
 }
