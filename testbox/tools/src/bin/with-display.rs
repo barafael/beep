@@ -22,7 +22,6 @@ use wayland_client::globals::{GlobalListContents, registry_queue_init};
 use wayland_client::protocol::wl_registry::{self, WlRegistry};
 use wayland_client::{Connection, Dispatch, QueueHandle};
 
-const USAGE: &str = "with-display <directory> <width>x<height> -- <command> [argument...]";
 /// The runtime directory of cage, wayvnc and the application, the container's alone.
 const RUNTIME: &str = "/tmp/with-display";
 /// The application's pid, in [`RUNTIME`]: for the stop signals.
@@ -39,8 +38,8 @@ const DATA_CONTROL: [&str; 2] = [
 /// What keeps the display from serving, or ends it with a failure.
 #[derive(Debug, thiserror::Error)]
 enum DisplayError {
-    #[error("usage: {USAGE}")]
-    Usage,
+    #[error("no command to run on the display")]
+    NoCommand,
     #[error("creating {}", path.display())]
     CreateRuntime {
         path: PathBuf,
@@ -96,29 +95,34 @@ fn main() -> std::process::ExitCode {
 
 type Failure = Box<dyn std::error::Error + Send + Sync>;
 
-/// `with-display session …`, with the same arguments, is what cage runs.
+/// Runs a command on a display of its own, served over VNC on a socket per view in `directory`.
+#[derive(clap::Parser)]
+#[command(name = "with-display")]
+struct Cli {
+    /// Run as the session cage starts, inside the display (what with-display gives cage to run).
+    #[arg(long, hide = true)]
+    session: bool,
+    /// Where the VNC sockets go.
+    directory: PathBuf,
+    /// The display's size, <width>x<height>.
+    geometry: String,
+    /// The command and its arguments, after `--`.
+    #[arg(last = true, required = true)]
+    command: Vec<String>,
+}
+
 fn run() -> Result<(), Failure> {
-    let arguments: Vec<String> = std::env::args().skip(1).collect();
-    let (in_cage, arguments) = match arguments.split_first() {
-        Some((first, rest)) if first == "session" => (true, rest),
-        _ => (false, arguments.as_slice()),
-    };
-    match arguments {
-        [
-            directory,
-            geometry,
-            separator,
-            program,
-            program_arguments @ ..,
-        ] if separator == "--" => {
-            let directory = Path::new(directory);
-            if in_cage {
-                session(directory, geometry, program, program_arguments)
-            } else {
-                serve(directory, geometry, program, program_arguments)
-            }
-        }
-        _ => Err(DisplayError::Usage.into()),
+    let Cli {
+        session: in_cage,
+        directory,
+        geometry,
+        command,
+    } = clap::Parser::parse();
+    let (program, program_arguments) = command.split_first().ok_or(DisplayError::NoCommand)?;
+    if in_cage {
+        session(&directory, &geometry, program, program_arguments)
+    } else {
+        serve(&directory, &geometry, program, program_arguments)
     }
 }
 
@@ -148,7 +152,7 @@ fn serve(
         .arg("-d")
         .arg("--")
         .arg(this)
-        .arg("session")
+        .arg("--session")
         .arg(directory)
         .arg(geometry)
         .arg("--")

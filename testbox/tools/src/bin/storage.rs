@@ -28,8 +28,6 @@ const PATIENCE: Duration = Duration::from_secs(300);
 /// What keeps the storage service from starting.
 #[derive(Debug, thiserror::Error)]
 enum StorageError {
-    #[error("usage: storage, not {argument}")]
-    Argument { argument: String },
     #[error("the emulator's address {address:?}")]
     Address {
         address: String,
@@ -50,14 +48,15 @@ enum StorageError {
     },
 }
 
+/// Creates the Bigtable emulator's tables, as the server expects them.
+#[derive(clap::Parser)]
+#[command(name = "storage")]
+struct Cli {}
+
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> std::process::ExitCode {
-    let outcome = match testbox_tools::argument("storage") {
-        Ok(None) => run().await,
-        Ok(Some(argument)) => Err(StorageError::Argument { argument }.into()),
-        Err(error) => Err(error.into()),
-    };
-    testbox_tools::exit("storage", outcome)
+    let Cli {} = clap::Parser::parse();
+    testbox_tools::exit("storage", run().await)
 }
 
 async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {

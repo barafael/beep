@@ -85,13 +85,6 @@ impl std::fmt::Display for Report<'_> {
     }
 }
 
-/// The tool was given more than its one argument.
-#[derive(Debug, thiserror::Error)]
-#[error("usage: {usage}")]
-pub struct UsageError {
-    pub usage: String,
-}
-
 /// An environment variable the program needs, unset or not Unicode.
 #[derive(Debug, thiserror::Error)]
 #[error("the environment variable {name}")]
@@ -157,17 +150,6 @@ pub fn exit<E: Into<Box<dyn std::error::Error + Send + Sync>>>(
             eprintln!("{tool}: {}", Report(&*error.into()));
             std::process::ExitCode::FAILURE
         }
-    }
-}
-
-/// The tool's one argument, if any; more is a usage error.
-pub fn argument(usage: &str) -> Result<Option<String>, UsageError> {
-    let mut arguments = std::env::args().skip(1);
-    match (arguments.next(), arguments.next()) {
-        (argument, None) => Ok(argument),
-        (Some(_), Some(_)) | (None, Some(_)) => Err(UsageError {
-            usage: usage.to_owned(),
-        }),
     }
 }
 

@@ -93,13 +93,6 @@ const SERVER_PATIENCE: Duration = Duration::from_secs(600);
 /// Ten years: the box's keys outlive any run.
 const VALIDITY_DAYS: i64 = 3650;
 
-/// The tool was given another argument than its one.
-#[derive(Debug, thiserror::Error)]
-#[error("usage: provision [keys], not {argument}")]
-struct ArgumentError {
-    argument: String,
-}
-
 /// What keeps the keys from being written, or copied from the image, or read back.
 #[derive(Debug, thiserror::Error)]
 enum KeysError {
@@ -295,19 +288,38 @@ enum StoreError {
 /// What `run` reports: the errors above, or the library's.
 type Failure = Box<dyn std::error::Error + Send + Sync>;
 
+/// The server container's entrypoint: without a command, the box's keys if the volume has none
+/// yet, then Signal-Server.
+#[derive(clap::Parser)]
+#[command(name = "provision")]
+struct Cli {
+    #[command(subcommand)]
+    command: Option<Cmd>,
+}
+
+#[derive(clap::Subcommand)]
+enum Cmd {
+    /// Writes the box's keys only (the pod's init container).
+    Keys,
+    /// Prints an account's settings, or with `protect`, gives it a registration lock.
+    Account {
+        aci: String,
+        #[arg(value_enum)]
+        action: Option<account::Action>,
+    },
+}
+
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> std::process::ExitCode {
-    let arguments: Vec<String> = std::env::args().skip(1).collect();
-    if arguments.first().map(String::as_str) == Some("account") {
-        return testbox_tools::exit("provision account", account::run(&arguments[1..]).await);
+    let Cli { command } = clap::Parser::parse();
+    match command {
+        None => testbox_tools::exit("provision", run(false).await),
+        Some(Cmd::Keys) => testbox_tools::exit("provision", run(true).await),
+        Some(Cmd::Account { aci, action }) => testbox_tools::exit(
+            "provision account",
+            account::run(&aci, matches!(action, Some(account::Action::Protect))).await,
+        ),
     }
-    let outcome = match testbox_tools::argument("provision [keys] | account <aci> [protect]") {
-        Ok(None) => run(false).await,
-        Ok(Some(argument)) if argument == "keys" => run(true).await,
-        Ok(Some(argument)) => Err(ArgumentError { argument }.into()),
-        Err(error) => Err(error.into()),
-    };
-    testbox_tools::exit("provision", outcome)
 }
 
 async fn run(keys_only: bool) -> Result<(), Failure> {
@@ -1329,10 +1341,15 @@ mod account {
     const LOCK: &str = "testbox-registration-lock-hash";
     const LOCK_SALT: &str = "testbox-registration-lock-salt";
 
+    /// What `provision account <aci>` does besides printing: one word.
+    #[derive(Clone, Copy, clap::ValueEnum)]
+    pub(super) enum Action {
+        /// Gives the account a registration lock.
+        Protect,
+    }
+
     #[derive(Debug, thiserror::Error)]
     pub(super) enum AccountError {
-        #[error("usage: provision account <aci> [protect]")]
-        Usage,
         #[error("{aci:?} isn't an ACI")]
         Aci { aci: String },
         #[error("no account {aci}")]
@@ -1410,12 +1427,7 @@ mod account {
         data: Binary,
     }
 
-    pub(super) async fn run(arguments: &[String]) -> Result<(), AccountError> {
-        let (aci, protect) = match arguments {
-            [aci] => (aci, false),
-            [aci, protect] if protect == "protect" => (aci, true),
-            _ => return Err(AccountError::Usage),
-        };
+    pub(super) async fn run(aci: &str, protect: bool) -> Result<(), AccountError> {
         let key = Key {
             aci: Binary {
                 base64: BASE64.encode(parse_aci(aci)?),
@@ -1435,7 +1447,9 @@ mod account {
         let data = got
             .item
             .and_then(|item| BASE64.decode(item.data.base64).ok())
-            .ok_or_else(|| AccountError::Missing { aci: aci.clone() })?;
+            .ok_or_else(|| AccountError::Missing {
+                aci: aci.to_owned(),
+            })?;
         if !protect {
             let settings: Settings = serde_json::from_slice(&data).map_err(AccountError::Data)?;
             let printed = serde_json::to_string(&settings).map_err(AccountError::Data)?;

@@ -66,17 +66,9 @@ const AGENT_SOCKET: &str = "/tmp/agent.sock";
 /// What StorageSyncJob.kt logs once it has taken in a newer manifest.
 const STORAGE_SYNCED: &str = "[Remote Sync] Saved new manifest";
 
-const USAGE: &str =
-    "android [config | verification <metadata> <group> <version> <out> | show-qr <url>]";
-
 /// What a command of the tool, or a call of the driver's, reports: the errors below, or the
 /// library's.
 type Failure = Box<dyn std::error::Error + Send + Sync>;
-
-/// The tool was given arguments it doesn't take.
-#[derive(Debug, thiserror::Error)]
-#[error("usage: {USAGE}")]
-struct UsageError;
 
 /// What keeps an image stage's output (`config`, `verification`) from being written.
 #[derive(Debug, thiserror::Error)]
@@ -468,20 +460,42 @@ enum ConnectionError {
     Write(#[source] std::io::Error),
 }
 
+/// Without a command, boots the emulator and serves the xtask's calls.
+#[derive(clap::Parser)]
+#[command(name = "android")]
+struct Cli {
+    #[command(subcommand)]
+    command: Option<Cmd>,
+}
+
+#[derive(clap::Subcommand)]
+enum Cmd {
+    /// Writes the app's configuration for the box (an image stage's).
+    Config,
+    /// Writes the patched libsignal's verification metadata (an image stage's).
+    Verification {
+        metadata: PathBuf,
+        group: PathBuf,
+        version: String,
+        out: PathBuf,
+    },
+    /// Shows a QR code for `url` beside a running driver, which serves one connection at a time
+    /// (`cargo testbox qr`).
+    ShowQr { url: String },
+}
+
 fn main() -> std::process::ExitCode {
-    let arguments: Vec<String> = std::env::args().skip(1).collect();
-    let outcome = match arguments.as_slice() {
-        [] => start(),
-        [command] if command == "config" => config(),
-        [command, metadata, group, version, out] if command == "verification" => verification(
-            Path::new(metadata),
-            Path::new(group),
+    let Cli { command } = clap::Parser::parse();
+    let outcome = match command {
+        None => start(),
+        Some(Cmd::Config) => config(),
+        Some(Cmd::Verification {
+            metadata,
+            group,
             version,
-            Path::new(out),
-        ),
-        // Beside a running driver, which serves one connection at a time: `cargo testbox qr`.
-        [show, url] if show == "show-qr" => show_qr(url).map_err(Failure::from),
-        _ => Err(UsageError.into()),
+            out,
+        }) => verification(&metadata, &group, &version, &out),
+        Some(Cmd::ShowQr { url }) => show_qr(&url).map_err(Failure::from),
     };
     testbox_tools::exit("android", outcome)
 }

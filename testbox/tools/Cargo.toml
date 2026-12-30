@@ -24,16 +24,17 @@ cdn0 = [
     "reqwest/stream",
     "dep:toml",
 ]
-foundationdb = ["async"]
+foundationdb = ["async", "dep:clap"]
 preview = ["async", "tls", "dep:axum", "dep:axum-server"]
 # CDN3's TLS front, in front of `wrangler dev`.
 front = ["async", "tls", "tokio/net", "tokio/rt-multi-thread", "dep:tokio-rustls"]
-android = ["dep:hex", "dep:sha2"]
+android = ["dep:clap", "dep:hex", "dep:sha2"]
 # `with-display`: the compositor's protocols, the umask for its sockets, the stop signals.
-display = ["dep:wayland-client", "dep:rustix", "dep:signal-hook"]
-storage = ["async", "dep:googleapis-tonic-google-bigtable-admin-v2", "dep:tonic"]
+display = ["dep:clap", "dep:wayland-client", "dep:rustix", "dep:signal-hook"]
+storage = ["async", "dep:clap", "dep:googleapis-tonic-google-bigtable-admin-v2", "dep:tonic"]
 provision = [
     "async",
+    "dep:clap",
     "dep:base64",
     "dep:hex",
     "dep:libsignal-protocol",
@@ -81,6 +82,8 @@ name = "with-display"
 required-features = ["display"]
 
 [dependencies]
+# The command lines of the tools that take one.
+clap = { version = "4.6", optional = true, features = ["derive"] }
 # The tools' errors.
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }

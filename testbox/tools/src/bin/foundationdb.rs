@@ -29,8 +29,6 @@ const CONFIGURE_TIMEOUT: Duration = Duration::from_secs(60);
 /// What keeps the database from starting or from being configured.
 #[derive(Debug, thiserror::Error)]
 enum FoundationDbError {
-    #[error("usage: foundationdb, not {argument}")]
-    Argument { argument: String },
     #[error("creating {}", path.display())]
     CreateDirectory {
         path: PathBuf,
@@ -50,14 +48,15 @@ enum FoundationDbError {
     Configure { command: String, answer: String },
 }
 
+/// FoundationDB for the box: one process, configured once it answers.
+#[derive(clap::Parser)]
+#[command(name = "foundationdb")]
+struct Cli {}
+
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> std::process::ExitCode {
-    let outcome = match testbox_tools::argument("foundationdb") {
-        Ok(None) => run().await,
-        Ok(Some(argument)) => Err(FoundationDbError::Argument { argument }.into()),
-        Err(error) => Err(error.into()),
-    };
-    testbox_tools::exit("foundationdb", outcome)
+    let Cli {} = clap::Parser::parse();
+    testbox_tools::exit("foundationdb", run().await)
 }
 
 /// What fdbcli printed. Its exit status isn't checked: an unavailable database and a database
