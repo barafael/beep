@@ -102,7 +102,10 @@ fn write_icons(out: &Path) -> PathBuf {
 }
 
 fn compile(input: &Path, output: &Path, style: &str, debug_info: bool, icons: &Path) {
+    // Slint 1.19's language: `if` and `for` elements sized like others, a property only states
+    // set keeping its default, and binding loops inside longer ones reported.
     let config = slint_build::CompilerConfiguration::new()
+        .with_edition((1, 19))
         .with_style(style.into())
         .with_debug_info(debug_info)
         .with_library_paths(HashMap::from([("lucide".to_owned(), icons.to_owned())]));

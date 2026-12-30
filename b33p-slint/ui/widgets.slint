@@ -447,6 +447,10 @@ export component Dialog inherits Rectangle {
     // For a card whose height follows its contents as they change.
     in property <bool> card-clip;
     callback dismissed;
+    // Over the whole window, where it is anyway: with a position of its own it stays out of
+    // its parent's size, which would otherwise follow the card, which follows the parent.
+    x: 0;
+    y: 0;
     opacity: 0;
     init => { self.opacity = 1; }
     animate opacity { duration: Motion.normal; easing: ease-out; }
