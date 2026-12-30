@@ -32,7 +32,6 @@ use presage::libsignal_service::sticker_cipher::{
 use presage::model::identity::OnNewIdentity;
 use presage_store_sqlite::{SqliteStore, SqliteStoreError};
 use serde::Deserialize;
-use testbox_tools::UsageError;
 
 const TITLE: &str = "testbox stickers";
 const AUTHOR: &str = "b33p testbox";
@@ -42,23 +41,19 @@ const STICKERS: [(&str, [u8; 3]); testbox_tools::STICKERS as usize] =
     [("🟥", [0xd0, 0x30, 0x30]), ("🟦", [0x30, 0x60, 0xd0])];
 /// Signal's stickers are 512 px square; small ones decode the same.
 const EDGE: u32 = 64;
-const USAGE: &str = "testbox-stickers <sqlite db>";
+/// Seeds a sticker pack in the box and installs it on a presage-cli account; prints its id.
+#[derive(clap::Parser)]
+#[command(name = "testbox-stickers")]
+struct Cli {
+    /// The account's presage store, a SQLite database.
+    db: String,
+}
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> std::process::ExitCode {
-    let outcome: Result<(), Box<dyn std::error::Error + Send + Sync>> =
-        match testbox_tools::argument(USAGE) {
-            // presage spawns its websockets' tasks onto the thread's `LocalSet`.
-            Ok(Some(db)) => tokio::task::LocalSet::new()
-                .run_until(seed(&db))
-                .await
-                .map_err(Into::into),
-            Ok(None) => Err(UsageError {
-                usage: USAGE.to_owned(),
-            }
-            .into()),
-            Err(error) => Err(error.into()),
-        };
+    let Cli { db } = clap::Parser::parse();
+    // presage spawns its websockets' tasks onto the thread's `LocalSet`.
+    let outcome = tokio::task::LocalSet::new().run_until(seed(&db)).await;
     testbox_tools::exit("testbox-stickers", outcome)
 }
 

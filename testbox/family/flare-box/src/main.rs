@@ -26,8 +26,9 @@ use std::time::Duration;
 use fmanager::{LinkSetup, Manager, ManagerHandle, RegisterSetup, SetupDecision, SignalClient};
 use fstore::DirectPresageWrapperStore;
 use ftypes::{
-    AmendmentMessageContent, Attachment, AttachmentOrPointer, AttachmentProperties, Error, MainMessageContent, ReceiptKind, ReceivedMessage,
-    ReceivedMessageContent, SignalServers, TextMessage, ThreadId,
+    AmendmentMessageContent, Attachment, AttachmentOrPointer, AttachmentProperties, Error,
+    MainMessageContent, ReceiptKind, ReceivedMessage, ReceivedMessageContent, SignalServers,
+    TextMessage, ThreadId,
 };
 use tokio::sync::Notify;
 use url::Url;
@@ -42,15 +43,37 @@ enum Command {
         code: String,
     },
     Whoami,
-    Sync { idle: Duration },
-    Send { to: String, text: String },
-    SendMany { to: String, texts: Vec<String> },
-    SendGroup { group: String, text: String },
-    SendFile { to: String, path: String, text: String },
-    React { to: String, author: String, at: i64, emoji: String },
+    Sync {
+        idle: Duration,
+    },
+    Send {
+        to: String,
+        text: String,
+    },
+    SendMany {
+        to: String,
+        texts: Vec<String>,
+    },
+    SendGroup {
+        group: String,
+        text: String,
+    },
+    SendFile {
+        to: String,
+        path: String,
+        text: String,
+    },
+    React {
+        to: String,
+        author: String,
+        at: i64,
+        emoji: String,
+    },
     Groups,
     /// What the store holds of a thread: an ACI, or a group's id.
-    Messages { thread: String },
+    Messages {
+        thread: String,
+    },
 }
 
 struct Shared {
@@ -137,7 +160,9 @@ impl SignalClient<DirectPresageWrapperStore> for Box_ {
             let status = this.run(handle.clone()).await;
             this.0.status.set(status);
             // What is on its way, after the last thing that came or was done.
-            this.0.last_message.set(this.0.last_message.get().max(std::time::Instant::now()));
+            this.0
+                .last_message
+                .set(this.0.last_message.get().max(std::time::Instant::now()));
             loop {
                 let quiet = this.0.last_message.get().elapsed();
                 if quiet >= LINGER {
@@ -233,7 +258,9 @@ fn plain(text: &str, attachments: Vec<AttachmentOrPointer>) -> TextMessage {
 }
 
 fn contact(aci: &str) -> ThreadId {
-    ThreadId::Contact(ftypes::AccountId::from_raw(uuid::Uuid::from_str(aci).expect("an ACI")))
+    ThreadId::Contact(ftypes::AccountId::from_raw(
+        uuid::Uuid::from_str(aci).expect("an ACI"),
+    ))
 }
 
 fn message_at(author: &str, ms: i64) -> ftypes::MessageId {
@@ -246,23 +273,30 @@ fn message_at(author: &str, ms: i64) -> ftypes::MessageId {
 
 impl Box_ {
     /// Each file of a message received, downloaded and decrypted: what arrived is its size and hash.
-    async fn print_attachments(&self, handle: &Handle, ms: i64, attachments: &[AttachmentOrPointer]) {
+    async fn print_attachments(
+        &self,
+        handle: &Handle,
+        ms: i64,
+        attachments: &[AttachmentOrPointer],
+    ) {
         use sha2::{Digest as _, Sha256};
         for attachment in attachments {
             match attachment {
-                AttachmentOrPointer::Pointer(pointer) => match handle.attachment(pointer.clone()).await {
-                    Ok(data) => println!(
-                        "Attachment of {ms}: {} {} {} bytes sha256:{:x}",
-                        pointer.properties.file_name.as_deref().unwrap_or("-"),
-                        pointer.properties.content_type.as_deref().unwrap_or("-"),
-                        data.len(),
-                        Sha256::digest(&data)
-                    ),
-                    Err(error) => {
-                        eprintln!("ERROR: failed to download an attachment of {ms}: {error}");
-                        self.0.failed.set(true);
+                AttachmentOrPointer::Pointer(pointer) => {
+                    match handle.attachment(pointer.clone()).await {
+                        Ok(data) => println!(
+                            "Attachment of {ms}: {} {} {} bytes sha256:{:x}",
+                            pointer.properties.file_name.as_deref().unwrap_or("-"),
+                            pointer.properties.content_type.as_deref().unwrap_or("-"),
+                            data.len(),
+                            Sha256::digest(&data)
+                        ),
+                        Err(error) => {
+                            eprintln!("ERROR: failed to download an attachment of {ms}: {error}");
+                            self.0.failed.set(true);
+                        }
                     }
-                },
+                }
                 AttachmentOrPointer::Attachment(_) => {}
             }
         }
@@ -283,8 +317,12 @@ impl Box_ {
             Command::Send { to, text } => {
                 self.0.queue_empty.notified().await;
                 let to = uuid::Uuid::from_str(to).expect("an ACI");
-                self.send(&handle, ThreadId::Contact(ftypes::AccountId::from_raw(to)), text)
-                    .await
+                self.send(
+                    &handle,
+                    ThreadId::Contact(ftypes::AccountId::from_raw(to)),
+                    text,
+                )
+                .await
             }
             Command::SendMany { to, texts } => {
                 self.0.queue_empty.notified().await;
@@ -322,12 +360,18 @@ impl Box_ {
                 self.send_message(&handle, contact(to), plain(text, vec![attachment]))
                     .await
             }
-            Command::React { to, author, at, emoji } => {
+            Command::React {
+                to,
+                author,
+                at,
+                emoji,
+            } => {
                 self.0.queue_empty.notified().await;
                 let message = handle
                     .send_reaction(contact(to), message_at(author, *at), emoji)
                     .await;
-                self.echoed_send(message.id.timestamp.timestamp_millis()).await
+                self.echoed_send(message.id.timestamp.timestamp_millis())
+                    .await
             }
             Command::SendGroup { group, text } => {
                 self.0.queue_empty.notified().await;
@@ -411,7 +455,8 @@ impl Box_ {
 
     async fn send_message(&self, handle: &Handle, thread: ThreadId, text: TextMessage) -> bool {
         let message = handle.send_text_message(thread, text);
-        self.echoed_send(message.await.id.timestamp.timestamp_millis()).await
+        self.echoed_send(message.await.id.timestamp.timestamp_millis())
+            .await
     }
 
     /// Done when the manager echoes the send of the time `ms`.
@@ -471,71 +516,123 @@ async fn set_profile(db: &str, name: &str) -> i32 {
     }
 }
 
+/// A one-shot driver on Flare's backend (flare-manager), in presage-cli's manner.
+#[derive(clap::Parser)]
+#[command(name = "flare-box")]
+struct Cli {
+    /// The account's store.
+    db: String,
+    #[command(subcommand)]
+    command: Cmd,
+}
+
+#[derive(clap::Subcommand)]
+enum Cmd {
+    /// Registers the account against the servers in `servers`, a TOML file.
+    Register {
+        servers: std::path::PathBuf,
+        phone: String,
+        captcha: String,
+        code: String,
+        /// Taken as presage-cli takes it, and not used: an account Flare's manager registers has
+        /// no profile.
+        name: String,
+    },
+    /// Prints the account's ACI.
+    Whoami,
+    /// Takes in what waits, until nothing came for `idle` milliseconds (1000 by default).
+    Sync { idle: Option<u64> },
+    // Texts are what the checks send: one may start with a hyphen.
+    /// Sends `text` to the account `to`.
+    Send {
+        to: String,
+        #[arg(allow_hyphen_values = true)]
+        text: String,
+    },
+    /// Sends each of `texts` to the account `to`, in order.
+    SendMany {
+        to: String,
+        #[arg(required = true, allow_hyphen_values = true)]
+        texts: Vec<String>,
+    },
+    /// Sends `text` to the group `group`.
+    SendGroup {
+        group: String,
+        #[arg(allow_hyphen_values = true)]
+        text: String,
+    },
+    /// Sends the file at `path` to the account `to`, with `text`.
+    SendFile {
+        to: String,
+        path: String,
+        #[arg(allow_hyphen_values = true)]
+        text: String,
+    },
+    /// Reacts to `author`'s message sent at `at` (milliseconds since the epoch).
+    React {
+        to: String,
+        author: String,
+        at: i64,
+        #[arg(allow_hyphen_values = true)]
+        emoji: String,
+    },
+    /// Lists the account's groups.
+    Groups,
+    /// What the store holds of a thread: an ACI, or a group's id.
+    Messages { thread: String },
+    /// Sets the account's profile name (presage's, not Flare's).
+    SetProfile { name: String },
+}
+
 fn main() {
-    let mut args = std::env::args().skip(1);
-    let (Some(db), Some(command)) = (args.next(), args.next()) else {
-        eprintln!("usage: flare-box <db> register|whoami|sync|send|send-group|groups …");
-        std::process::exit(64);
-    };
-    let rest: Vec<String> = args.collect();
-    // Not Flare's: its manager has no profile to set (an account it registers has none, so that
-    // nobody can add it to a group but by an invitation); presage's `update_profile`, as
-    // presage-cli's `update-profile`, on the same store.
-    if let ("set-profile", [name]) = (command.as_str(), rest.as_slice()) {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .expect("a runtime");
-        std::process::exit(runtime.block_on(set_profile(&db, name)));
-    }
-    let command = match (command.as_str(), rest.as_slice()) {
-        ("register", [servers, phone, captcha, code, _name]) => {
+    let Cli { db, command } = clap::Parser::parse();
+    let command = match command {
+        // Not Flare's: its manager has no profile to set (an account it registers has none, so
+        // that nobody can add it to a group but by an invitation); presage's `update_profile`, as
+        // presage-cli's `update-profile`, on the same store.
+        Cmd::SetProfile { name } => {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .expect("a runtime");
+            std::process::exit(runtime.block_on(set_profile(&db, &name)));
+        }
+        Cmd::Register {
+            servers,
+            phone,
+            captcha,
+            code,
+            name: _,
+        } => {
             let text = std::fs::read_to_string(servers).expect("the servers file");
             Command::Register {
                 servers: SignalServers::Custom(Box::new(toml::from_str(&text).expect("servers"))),
-                phone: phone.clone(),
-                captcha: captcha.clone(),
-                code: code.clone(),
+                phone,
+                captcha,
+                code,
             }
         }
-        ("whoami", []) => Command::Whoami,
-        ("sync", []) => Command::Sync {
-            idle: Duration::from_secs(1),
+        Cmd::Whoami => Command::Whoami,
+        Cmd::Sync { idle } => Command::Sync {
+            idle: Duration::from_millis(idle.unwrap_or(1000)),
         },
-        ("sync", [idle]) => Command::Sync {
-            idle: Duration::from_millis(idle.parse().expect("milliseconds")),
+        Cmd::Send { to, text } => Command::Send { to, text },
+        Cmd::SendMany { to, texts } => Command::SendMany { to, texts },
+        Cmd::SendGroup { group, text } => Command::SendGroup { group, text },
+        Cmd::SendFile { to, path, text } => Command::SendFile { to, path, text },
+        Cmd::React {
+            to,
+            author,
+            at,
+            emoji,
+        } => Command::React {
+            to,
+            author,
+            at,
+            emoji,
         },
-        ("send", [to, text]) => Command::Send {
-            to: to.clone(),
-            text: text.clone(),
-        },
-        ("send-many", [to, texts @ ..]) if !texts.is_empty() => Command::SendMany {
-            to: to.clone(),
-            texts: texts.to_vec(),
-        },
-        ("send-group", [group, text]) => Command::SendGroup {
-            group: group.clone(),
-            text: text.clone(),
-        },
-        ("send-file", [to, path, text]) => Command::SendFile {
-            to: to.clone(),
-            path: path.clone(),
-            text: text.clone(),
-        },
-        ("react", [to, author, at, emoji]) => Command::React {
-            to: to.clone(),
-            author: author.clone(),
-            at: at.parse().expect("milliseconds"),
-            emoji: emoji.clone(),
-        },
-        ("groups", []) => Command::Groups,
-        ("messages", [thread]) => Command::Messages {
-            thread: thread.clone(),
-        },
-        _ => {
-            eprintln!("flare-box: unknown command {command} {rest:?}");
-            std::process::exit(64);
-        }
+        Cmd::Groups => Command::Groups,
+        Cmd::Messages { thread } => Command::Messages { thread },
     };
     env_logger::init();
     let runtime = tokio::runtime::Builder::new_multi_thread()
