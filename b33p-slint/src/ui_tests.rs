@@ -966,7 +966,7 @@ fn the_sticker_button_asks_for_the_packs() {
     assert!(opened.get());
     assert_eq!(
         i_slint_core::window::WindowInner::from_pub(window.window())
-            .active_popups()
+            .sub_windows()
             .len(),
         1,
         "the picker is open"
@@ -1738,7 +1738,7 @@ fn icon_buttons_have_tooltips() {
     let (window, _) = window_with_messages(1);
     let shown = |window: &AppWindow| {
         i_slint_core::window::WindowInner::from_pub(window.window())
-            .active_popups()
+            .sub_windows()
             .len()
     };
     let button = find(&window, "Search this chat").expect("the chat header's button");
