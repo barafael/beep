@@ -109,6 +109,11 @@ The release workflow takes a version's notes from here (the section headed with 
   with b33p's own switch off: presage, which sends for b33p, now follows the account's setting
   as your phone keeps it. b33p's switch still decides the previews it builds itself.
 
+### Removed
+
+- The activity strip beside a chat and the activity calendar above it, with their two switches
+  in Settings.
+
 ### Fixed
 
 - The reaction bar over a message stays while the pointer moves onto it, and is drawn over the
@@ -132,7 +137,7 @@ The release workflow takes a version's notes from here (the section headed with 
 - The sender pictures in a group's messages appear when they arrive.
 - Actions on a message can no longer hit a neighbouring one when messages come in meanwhile.
 - Changing a chat's settings no longer goes back on another change made at the same moment.
-- Esc also closes the join dialog, the calendar and the dialogs that ask first.
+- Esc also closes the join dialog and the dialogs that ask first.
 - Two messages you send within the same millisecond no longer take each other's place.
 - Attachments the CDN no longer has (it keeps them some 45 days, so most older ones) say
   they are no longer available on Signal's servers, instead of an HTTP 404 error, and are
