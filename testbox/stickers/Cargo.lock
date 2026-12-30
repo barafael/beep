@@ -2529,7 +2529,7 @@ checksum = "925383efa346730478fb4838dbe9137d2a47675ad789c546d150a6e1dd4ab31c"
 [[package]]
 name = "presage"
 version = "0.8.0-dev"
-source = "git+https://github.com/barafael/presage?rev=d4794c63d8516b826d70cb0bd3d11232253d61f8#d4794c63d8516b826d70cb0bd3d11232253d61f8"
+source = "git+https://github.com/barafael/presage?rev=9bf998195a86283303d84ab79b4cf3641b4e122e#9bf998195a86283303d84ab79b4cf3641b4e122e"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -2556,7 +2556,7 @@ dependencies = [
 [[package]]
 name = "presage-store-sqlite"
 version = "0.8.0-dev"
-source = "git+https://github.com/barafael/presage?rev=d4794c63d8516b826d70cb0bd3d11232253d61f8#d4794c63d8516b826d70cb0bd3d11232253d61f8"
+source = "git+https://github.com/barafael/presage?rev=9bf998195a86283303d84ab79b4cf3641b4e122e#9bf998195a86283303d84ab79b4cf3641b4e122e"
 dependencies = [
  "async-trait",
  "bytes",

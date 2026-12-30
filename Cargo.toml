@@ -92,7 +92,11 @@ i-slint-backend-selector = { git = "https://github.com/barafael/slint", rev = "c
 #        `Kept::DeletedForMe` returning deleted contents so cached attachments can be evicted
 #   a story to a story list (My Story) in one request with a sender key for the list,
 #        `send_story_to_list` (no PR yet; on libsignal-service's pr/story-list-send)
-# The branch before the rebase is tag archive/2026-11-28/langis/integration.
+# Rebased 2026-12-30 on upstream main ce0802f (envelopes acknowledged once handled, #532, and the
+# ones the receive loop drops, #537): our receive loop already acknowledges each batch once its
+# transaction commits, dropped envelopes included, so only presage's libsignal-service pin moved.
+# The branches before the rebases are tags archive/2026-11-28/langis/integration and
+# archive/2026-12-30/langis/integration.
 # Rebase the branch when upstream moves or a PR changes; drop it once all have landed.
 # Pinned to branch perf/initial-sync: langis/integration and, on top, what makes catching up
 # faster (no PR yet):
@@ -100,11 +104,11 @@ i-slint-backend-selector = { git = "https://github.com/barafael/slint", rev = "c
 #   the envelopes already received, up to thirty, opened in one session step and one store
 #        transaction (in place of one each), acknowledged together once it commits; a handled
 #        message forgotten with the next batch
-presage = { git = "https://github.com/barafael/presage", rev = "d4794c63d8516b826d70cb0bd3d11232253d61f8" }
+presage = { git = "https://github.com/barafael/presage", rev = "9bf998195a86283303d84ab79b4cf3641b4e122e" }
 # `cdsi`: Signal's contact discovery, to find someone by phone number (presage's feature). It
 # builds BoringSSL (needs cmake and clang), which can't be linked next to OpenSSL's libcrypto, so
 # SQLCipher is built with a crypto provider in pure Rust (RustCrypto) instead: no OpenSSL at all.
-presage-store-sqlite = { git = "https://github.com/barafael/presage", rev = "d4794c63d8516b826d70cb0bd3d11232253d61f8", features = ["cdsi"] }
+presage-store-sqlite = { git = "https://github.com/barafael/presage", rev = "9bf998195a86283303d84ab79b4cf3641b4e122e", features = ["cdsi"] }
 
 # Signal's message-backup format, for the link-time history transfer. Same tag as the libsignal
 # that presage pins (see Cargo.lock), so the key and ID types are shared.

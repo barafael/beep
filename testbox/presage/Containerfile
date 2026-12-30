@@ -11,7 +11,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # presage at the revision b33p pins (Cargo.toml). presage itself pins upstream libsignal-service,
 # which has no servers of one's own (`SignalServers::Custom`); b33p's Cargo.toml patches it to
 # its fork, and so does this build, through `--config` for this build only.
-ARG PRESAGE_REV=d4794c63d8516b826d70cb0bd3d11232253d61f8
+ARG PRESAGE_REV=9bf998195a86283303d84ab79b4cf3641b4e122e
 ARG LIBSIGNAL_SERVICE_REV=8ebf13dc02109a8fcea02be9334d4640694f4589
 # b33p's SQLCipher too (Cargo.toml's libsqlite3-sys): presage's own still tears SQLCipher down at
 # exit, and presage-cli, exiting while a connection was still in use, crashed there.
