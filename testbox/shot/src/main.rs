@@ -12,12 +12,23 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use testbox_tools::Report;
-use testbox_vnc::{ConnectError, Frame, SandboxError, SnapshotError};
+use testbox_vnc::{ConnectError, Frame, SandboxError, SnapshotError, Target};
 
 /// How long a display may take to send all of itself.
 const PATIENCE: Duration = Duration::from_secs(10);
 
-const USAGE: &str = "usage: testbox-shot <directory> <label> <name>=<socket>...";
+/// Writes each display, as it is now, to `<directory>/<label>-<name>.png`.
+#[derive(clap::Parser)]
+#[command(name = "testbox-shot")]
+struct Cli {
+    /// Where the screenshots go; made if it isn't there.
+    directory: PathBuf,
+    /// The screenshots' names start with it.
+    label: String,
+    /// The displays, each as <name>=<socket>.
+    #[arg(required = true, value_name = "NAME=SOCKET")]
+    displays: Vec<Target>,
+}
 
 fn main() -> std::process::ExitCode {
     testbox_tools::exit("testbox-shot", run())
@@ -26,15 +37,6 @@ fn main() -> std::process::ExitCode {
 /// What keeps testbox-shot from its screenshots.
 #[derive(Debug, thiserror::Error)]
 enum ShotError {
-    #[error("no directory given ({USAGE})")]
-    NoDirectory,
-    #[error("no label given ({USAGE})")]
-    NoLabel,
-    /// An argument after the label that is not a display.
-    #[error("{argument:?} is no <name>=<socket> ({USAGE})")]
-    NotADisplay { argument: String },
-    #[error("no display given ({USAGE})")]
-    NoDisplay,
     #[error("making the directory {}", path.display())]
     CreateDirectory {
         path: PathBuf,
@@ -99,19 +101,11 @@ enum TakeError {
 }
 
 fn run() -> Result<(), ShotError> {
-    let mut arguments = std::env::args().skip(1);
-    let directory = PathBuf::from(arguments.next().ok_or(ShotError::NoDirectory)?);
-    let label = arguments.next().ok_or(ShotError::NoLabel)?;
-    let mut displays = Vec::new();
-    for argument in arguments {
-        let Some((name, socket)) = argument.split_once('=') else {
-            return Err(ShotError::NotADisplay { argument });
-        };
-        displays.push((name.to_owned(), PathBuf::from(socket)));
-    }
-    if displays.is_empty() {
-        return Err(ShotError::NoDisplay);
-    }
+    let Cli {
+        directory,
+        label,
+        displays,
+    } = clap::Parser::parse();
     std::fs::create_dir_all(&directory).map_err(|source| ShotError::CreateDirectory {
         path: directory.clone(),
         source,
@@ -123,14 +117,10 @@ fn run() -> Result<(), ShotError> {
         .block_on(take(&directory, &label, displays))
 }
 
-async fn take(
-    directory: &Path,
-    label: &str,
-    displays: Vec<(String, PathBuf)>,
-) -> Result<(), ShotError> {
+async fn take(directory: &Path, label: &str, displays: Vec<Target>) -> Result<(), ShotError> {
     let mut skipped = Vec::new();
     let mut connected = Vec::new();
-    for (name, socket) in displays {
+    for Target { name, socket } in displays {
         match testbox_vnc::connect(&socket).await {
             Ok(client) => connected.push((name, client)),
             Err(source) => skipped.push(Skipped {

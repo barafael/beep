@@ -179,9 +179,22 @@ struct Served {
     displays: Vec<Arc<Display>>,
 }
 
+/// The box's displays as a web page on loopback (`cargo testbox web`).
+#[derive(clap::Parser)]
+#[command(name = "testbox-web")]
+struct Cli {
+    #[command(flatten)]
+    displays: testbox_vnc::Displays,
+}
+
 /// The server, until it fails; any failure, to be reported, whoever's type it is.
 fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let (interactive, targets) = testbox_vnc::arguments("testbox-web")?;
+    let Cli {
+        displays: testbox_vnc::Displays {
+            interactive,
+            targets,
+        },
+    } = clap::Parser::parse();
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()

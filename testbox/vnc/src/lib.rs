@@ -28,16 +28,11 @@ pub use vnc::{VncClient, X11Event};
 /// `recv_event` holds the lock `input` needs, and it marks no update's end), at 60 Hz.
 pub const FRAME: Duration = Duration::from_millis(16);
 
-/// The arguments [`arguments`] refuses.
+/// An argument that is no display: it has no `=` between a name and a socket.
 #[derive(Debug, thiserror::Error)]
-pub enum ArgumentsError {
-    /// An argument that is neither `--interactive` nor a display.
-    #[error(
-        "{argument:?} is no <name>=<socket> (usage: {tool} [--interactive] <name>=<socket>...)"
-    )]
-    NotADisplay { tool: String, argument: String },
-    #[error("no display given (usage: {tool} [--interactive] <name>=<socket>...)")]
-    NoDisplay { tool: String },
+#[error("{argument:?} is no <name>=<socket>")]
+pub struct NotADisplay {
+    pub argument: String,
 }
 
 /// Landlock, refused: the step that failed is the source's.
@@ -169,39 +164,36 @@ pub enum FrameError {
     },
 }
 
-/// A display to show: its name and its socket.
+/// A display to show: its name and its socket, as `<name>=<socket>` on a command line.
+#[derive(Clone, Debug)]
 pub struct Target {
     pub name: String,
     pub socket: PathBuf,
 }
 
-/// The arguments both viewers take, `[--interactive] <name>=<socket>...`: whether input is on,
-/// and the displays.
-pub fn arguments(tool: &str) -> Result<(bool, Vec<Target>), ArgumentsError> {
-    let mut interactive = false;
-    let mut targets = Vec::new();
-    for argument in std::env::args().skip(1) {
-        if argument == "--interactive" {
-            interactive = true;
-        } else {
-            let Some((name, socket)) = argument.split_once('=') else {
-                return Err(ArgumentsError::NotADisplay {
-                    tool: tool.to_owned(),
-                    argument,
-                });
-            };
-            targets.push(Target {
-                name: name.to_owned(),
-                socket: PathBuf::from(socket),
-            });
-        }
+impl std::str::FromStr for Target {
+    type Err = NotADisplay;
+
+    fn from_str(argument: &str) -> Result<Self, NotADisplay> {
+        let (name, socket) = argument.split_once('=').ok_or_else(|| NotADisplay {
+            argument: argument.to_owned(),
+        })?;
+        Ok(Self {
+            name: name.to_owned(),
+            socket: PathBuf::from(socket),
+        })
     }
-    if targets.is_empty() {
-        return Err(ArgumentsError::NoDisplay {
-            tool: tool.to_owned(),
-        });
-    }
-    Ok((interactive, targets))
+}
+
+/// The arguments both viewers take: whether input is on, and the displays.
+#[derive(clap::Args)]
+pub struct Displays {
+    /// Pass the viewer's keyboard and pointer on to the displays.
+    #[arg(long)]
+    pub interactive: bool,
+    /// The displays, each as <name>=<socket>.
+    #[arg(required = true, value_name = "NAME=SOCKET")]
+    pub targets: Vec<Target>,
 }
 
 /// Landlock for the rest of the process's life: files only read, and only beneath

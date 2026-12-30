@@ -218,9 +218,22 @@ struct Shared {
     in_flight: AtomicBool,
 }
 
+/// The box's displays in one window (`cargo testbox vnc`).
+#[derive(clap::Parser)]
+#[command(name = "testbox-viewer")]
+struct Cli {
+    #[command(flatten)]
+    displays: testbox_vnc::Displays,
+}
+
 /// The viewer, to its window's end; any failure, to be reported, whoever's type it is.
 fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let (interactive, targets) = testbox_vnc::arguments("testbox-viewer")?;
+    let Cli {
+        displays: testbox_vnc::Displays {
+            interactive,
+            targets,
+        },
+    } = clap::Parser::parse();
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(1)
         .enable_all()
