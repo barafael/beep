@@ -736,13 +736,30 @@ const methods = {
   wait_for_no_pins: ({ timeout_ms }: Timeout) => gone(pinnedBar(), timeout_ms),
   /** Sets the account's profile picture to Desktop's first preset avatar (Settings, Edit photo,
    * AvatarEditor.dom.tsx `AvatarEditor__avatars`), which it uploads like a photo; then back to
-   * the chats. */
+   * the chats. Returns once the profile is on the server: the editor closes first, and Desktop
+   * writes the profile and uploads the picture after, and only then gives our conversation the
+   * picture (ts/services/writeProfile.preload.ts), which Settings' profile chip shows as its
+   * background (Preferences.dom.tsx `Preferences__profile-chip__avatar`). */
   set_profile_avatar: async () => {
     await navTab('Settings');
+    const chip = page().locator('.Preferences__profile-chip__avatar .module-Avatar__image').first();
+    const picture = async () => {
+      return (await chip.count()) > 0 ? await chip.getAttribute('style') : null;
+    };
+    const before = await picture();
     await page().getByText('Edit photo').click();
     await choosePreset(page());
     await page().getByRole('button', { name: 'Save', exact: true }).click();
     await page().getByText('Edit photo').waitFor();
+    const deadline = Date.now() + PATIENCE_MS;
+    for (;;) {
+      const now = await picture();
+      if (now?.includes('url(') && now !== before) break;
+      if (Date.now() >= deadline) {
+        throw new Error(`the profile chip kept ${JSON.stringify(now)} after saving the picture`);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
     await navTab('Chats');
     return null;
   },
