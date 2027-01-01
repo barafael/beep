@@ -31,6 +31,9 @@ COPY --from=tools /usr/local/bin/front /usr/local/bin/front
 
 # The box has no egress: no metrics, no update check.
 ENV WRANGLER_SEND_METRICS=false CI=true
+# Why wrangler's proxy answers 503 "Your worker restarted mid-request": it logs restarts only at
+# debug.
+ENV WRANGLER_LOG=debug
 # The shared secret from the keys (testbox/tools `provision` writes tus.env); R2 and durable
 # objects kept in /data. Port 8456 is the front's upstream (testbox/tools keys.rs
 # `CDN3_UPSTREAM_PORT`); 8446, the front's, is CDN3's URL (`provision`, `CDN3_URL`).
