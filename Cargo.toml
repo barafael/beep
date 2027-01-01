@@ -28,13 +28,13 @@ thiserror = "2"
 # Branch slint/integration-branch of our Slint fork: upstream master plus our open pull requests
 # (and edualc's `edualc-text`); the branch's `integration.sh` lists them and rebuilds it.
 # Go back to crates.io once a release carries what b33p uses.
-slint = { git = "https://github.com/barafael/slint", rev = "3a2ba1ea332316c3ed7b60f0a4a44d7fcd96aecc", default-features = false }
-slint-build = { git = "https://github.com/barafael/slint", rev = "3a2ba1ea332316c3ed7b60f0a4a44d7fcd96aecc" }
+slint = { git = "https://github.com/barafael/slint", rev = "6f21421ec828d38926e73825011517e5a5163e06", default-features = false }
+slint-build = { git = "https://github.com/barafael/slint", rev = "6f21421ec828d38926e73825011517e5a5163e06" }
 # The internals b33p names directly. Its helper crates come with the fork.
-i-slint-core = { git = "https://github.com/barafael/slint", rev = "3a2ba1ea332316c3ed7b60f0a4a44d7fcd96aecc" }
-i-slint-common = { git = "https://github.com/barafael/slint", rev = "3a2ba1ea332316c3ed7b60f0a4a44d7fcd96aecc" }
-i-slint-backend-testing = { git = "https://github.com/barafael/slint", rev = "3a2ba1ea332316c3ed7b60f0a4a44d7fcd96aecc" }
-i-slint-backend-selector = { git = "https://github.com/barafael/slint", rev = "3a2ba1ea332316c3ed7b60f0a4a44d7fcd96aecc", default-features = false }
+i-slint-core = { git = "https://github.com/barafael/slint", rev = "6f21421ec828d38926e73825011517e5a5163e06" }
+i-slint-common = { git = "https://github.com/barafael/slint", rev = "6f21421ec828d38926e73825011517e5a5163e06" }
+i-slint-backend-testing = { git = "https://github.com/barafael/slint", rev = "6f21421ec828d38926e73825011517e5a5163e06" }
+i-slint-backend-selector = { git = "https://github.com/barafael/slint", rev = "6f21421ec828d38926e73825011517e5a5163e06", default-features = false }
 
 # Not on crates.io. Branch langis/integration of our fork: upstream main plus our open pull
 # requests, one commit per theme (2026-11-09), new code in modules of their own
@@ -53,16 +53,16 @@ i-slint-backend-selector = { git = "https://github.com/barafael/slint", rev = "3
 #        `Received::Content { content, kept }` saying what was kept; only a message's sender
 #        deletes or edits it (#453), an edit found by its latest edit's time (#475), a receipt
 #        not taking a message's place, a sender's profile key stored first (#472); one session
-#        step and one store transaction per envelope, acked after the commit (#473, #476, on
-#        libsignal-service-rs#488, #442, #489), why a message failed to decrypt and retry receipts
-#        (#461), `Received::StickerPackInstalled` (#486), `session_lock()` public
+#        step and one store transaction per envelope, acked after the commit (#473, #476), under
+#        the session lock presage's ciphers share (#546), why a message failed to decrypt and
+#        retry receipts (#461), `Received::StickerPackInstalled` (#486), `session_lock()` public
 #   groups: create, change and join them (#448), the credentials shared (#491); kept current
 #        from the changes messages carry and the server's log, missed changes passed on,
 #        `update_group`, a fetch tried once more, the storage key from the account entropy pool
 #        (#480, #484, #493); a group message sent with a sender key in one request,
 #        `renew_sender_key`
-#   what a linked device needs: the history archive (#447), the storage service (#444),
-#        `refresh_profile` (#487), `identified_push_service` public (#485)
+#   what a linked device needs: the storage service (#444), `refresh_profile` (#487),
+#        `identified_push_service` public (#485)
 #   sending: a send that met a closed websocket goes again (#464, closed: parked until sending
 #        moves to gRPC), every story sealed (#490)
 #   the client's user agent and languages, set by the application (#492)
@@ -95,8 +95,11 @@ i-slint-backend-selector = { git = "https://github.com/barafael/slint", rev = "3
 # Rebased 2026-12-30 on upstream main ce0802f (envelopes acknowledged once handled, #532, and the
 # ones the receive loop drops, #537): our receive loop already acknowledges each batch once its
 # transaction commits, dropped envelopes included, so only presage's libsignal-service pin moved.
-# The branches before the rebases are tags archive/2026-11-28/langis/integration and
-# archive/2026-12-30/langis/integration.
+# Rebased 2026-12-31 on upstream main 9702e80: our history archive wait landed (#447); messages
+# marked read, #542; a send aborted when the disappearing timer can't be read, #544; one session
+# lock for all of presage's ciphers, #546, which our receive loop now takes too.
+# The branches before the rebases are tags archive/2026-11-28/langis/integration,
+# archive/2026-12-30/langis/integration and archive/2026-12-31/langis/integration.
 # Rebase the branch when upstream moves or a PR changes; drop it once all have landed.
 # Pinned to branch perf/initial-sync: langis/integration and, on top, what makes catching up
 # faster (no PR yet):
@@ -104,11 +107,11 @@ i-slint-backend-selector = { git = "https://github.com/barafael/slint", rev = "3
 #   the envelopes already received, up to thirty, opened in one session step and one store
 #        transaction (in place of one each), acknowledged together once it commits; a handled
 #        message forgotten with the next batch
-presage = { git = "https://github.com/barafael/presage", rev = "9721f21527d2db04ddb5c0c007047aaee7c88d0c" }
+presage = { git = "https://github.com/barafael/presage", rev = "d19b82a9cbd3233b19b826bf413b2f659f72993f" }
 # `cdsi`: Signal's contact discovery, to find someone by phone number (presage's feature). It
 # builds BoringSSL (needs cmake and clang), which can't be linked next to OpenSSL's libcrypto, so
 # SQLCipher is built with a crypto provider in pure Rust (RustCrypto) instead: no OpenSSL at all.
-presage-store-sqlite = { git = "https://github.com/barafael/presage", rev = "9721f21527d2db04ddb5c0c007047aaee7c88d0c", features = ["cdsi"] }
+presage-store-sqlite = { git = "https://github.com/barafael/presage", rev = "d19b82a9cbd3233b19b826bf413b2f659f72993f", features = ["cdsi"] }
 
 # Signal's message-backup format, for the link-time history transfer. Same tag as the libsignal
 # that presage pins (see Cargo.lock), so the key and ID types are shared.
@@ -130,20 +133,24 @@ libsqlite3-sys = { version = "0.36.0", git = "https://github.com/barafael/rusqli
 # main (libsignal 0.108.2) with each of our pull request branches merged in, and those without a
 # pull request yet (servers of one's own, a sealed plaintext carrying only a decryption error, a
 # group send with a sender key in one request, a story list's without a group id, the gRPC
-# channel's TLS handshake and calls bounded, a session started only when there is none to
-# encrypt on). The script lists them; a merge done by hand is kept as branch merge/<topic>.
+# channel's TLS handshake and calls bounded). The script lists them; a merge done by hand is
+# kept as branch merge/<topic>.
 # Rebuilt 2026-11-28 on upstream main bd40cb4 (gRPC for the REST calls begun, #507; the read
 # receipts setting at linking, #510); 2026-11-30 with fix/grpc-timeouts (a send to a server that
 # took TCP but never answered TLS hung for minutes); 2026-12-02 with
 # fix/session-without-current-state (two sessions started at once deadlocked, and the sender then
 # deleted the session the peer was still writing on); 2026-12-22 on upstream main e4b545d58 (the
-# envelope ack handle, #442, and the aws-lc-rs crypto provider, #512). The branches before are
-# tags integration/2026-11-28-f9690af3e, integration/2026-11-30-a84a950da,
-# integration/2026-12-02-e1f316836, integration/2026-12-04-a6e744266 and
-# integration/2026-12-22-184f02881.
+# envelope ack handle, #442, and the aws-lc-rs crypto provider, #512); 2026-12-31 on upstream
+# main e9c7fdb66 (our session lock landed, #488; a session started when there is no usable one,
+# #528, in place of fix/session-without-current-state); 2027-01-01 with
+# fix/sent-transcript-pni-key (a transcript gave an ACI recipient's identity key as a PNI's,
+# #529). The branches before are tags integration/2026-11-28-f9690af3e,
+# integration/2026-11-30-a84a950da, integration/2026-12-02-e1f316836,
+# integration/2026-12-04-a6e744266, integration/2026-12-22-184f02881 and
+# integration/2026-12-31-8ebf13dc0.
 # Drop this once they have landed and presage takes them up.
 [patch."https://github.com/whisperfish/libsignal-service-rs"]
-libsignal-service = { git = "https://github.com/barafael/libsignal-service-rs", rev = "8ebf13dc02109a8fcea02be9334d4640694f4589" }
+libsignal-service = { git = "https://github.com/barafael/libsignal-service-rs", rev = "e5e8f8646c0a3b48e9c6814fc30c1b86e8a3fac8" }
 
 # Debug builds (the testbox's among them) with the crypto optimized: unoptimized, decrypting a
 # large attachment took minutes, and ML-KEM can overflow the stack when

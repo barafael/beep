@@ -2066,7 +2066,7 @@ dependencies = [
 [[package]]
 name = "libsignal-service"
 version = "0.1.0"
-source = "git+https://github.com/barafael/libsignal-service-rs?rev=8ebf13dc02109a8fcea02be9334d4640694f4589#8ebf13dc02109a8fcea02be9334d4640694f4589"
+source = "git+https://github.com/barafael/libsignal-service-rs?rev=e5e8f8646c0a3b48e9c6814fc30c1b86e8a3fac8#e5e8f8646c0a3b48e9c6814fc30c1b86e8a3fac8"
 dependencies = [
  "aes",
  "aes-gcm",
@@ -2637,7 +2637,7 @@ checksum = "925383efa346730478fb4838dbe9137d2a47675ad789c546d150a6e1dd4ab31c"
 [[package]]
 name = "presage"
 version = "0.8.0-dev"
-source = "git+https://github.com/barafael/presage?rev=9721f21527d2db04ddb5c0c007047aaee7c88d0c#9721f21527d2db04ddb5c0c007047aaee7c88d0c"
+source = "git+https://github.com/barafael/presage?rev=d19b82a9cbd3233b19b826bf413b2f659f72993f#d19b82a9cbd3233b19b826bf413b2f659f72993f"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -2664,7 +2664,7 @@ dependencies = [
 [[package]]
 name = "presage-store-sqlite"
 version = "0.8.0-dev"
-source = "git+https://github.com/barafael/presage?rev=9721f21527d2db04ddb5c0c007047aaee7c88d0c#9721f21527d2db04ddb5c0c007047aaee7c88d0c"
+source = "git+https://github.com/barafael/presage?rev=d19b82a9cbd3233b19b826bf413b2f659f72993f#d19b82a9cbd3233b19b826bf413b2f659f72993f"
 dependencies = [
  "async-trait",
  "bytes",

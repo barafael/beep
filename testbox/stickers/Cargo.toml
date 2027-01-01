@@ -15,8 +15,8 @@ publish = false
 clap = { version = "4.6", features = ["derive"] }
 testbox-tools = { path = "../tools" }
 thiserror = "2"
-presage = { git = "https://github.com/barafael/presage", rev = "9721f21527d2db04ddb5c0c007047aaee7c88d0c" }
-presage-store-sqlite = { git = "https://github.com/barafael/presage", rev = "9721f21527d2db04ddb5c0c007047aaee7c88d0c" }
+presage = { git = "https://github.com/barafael/presage", rev = "d19b82a9cbd3233b19b826bf413b2f659f72993f" }
+presage-store-sqlite = { git = "https://github.com/barafael/presage", rev = "d19b82a9cbd3233b19b826bf413b2f659f72993f" }
 # libsignal-service's (its `PushService::request` takes a `reqwest::Method`).
 reqwest = { version = "0.13", default-features = false }
 serde = { version = "1", features = ["derive"] }
@@ -31,4 +31,4 @@ png = "0.18"
 libsqlite3-sys = { version = "0.36.0", git = "https://github.com/barafael/rusqlite", rev = "3475a314b4c98bcc006eb8143de5ef7bfeda8cbb" }
 
 [patch."https://github.com/whisperfish/libsignal-service-rs"]
-libsignal-service = { git = "https://github.com/barafael/libsignal-service-rs", rev = "8ebf13dc02109a8fcea02be9334d4640694f4589" }
+libsignal-service = { git = "https://github.com/barafael/libsignal-service-rs", rev = "e5e8f8646c0a3b48e9c6814fc30c1b86e8a3fac8" }
