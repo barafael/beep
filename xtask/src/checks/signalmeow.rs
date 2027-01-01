@@ -521,19 +521,20 @@ impl<'pod> Signalmeow<'pod> {
         .map(drop)
     }
 
-    /// Changes this account's message sent at `target`, in the chat with `recipient_aci`, to `text`.
+    /// Changes this account's message sent at `target`, in the chat with `recipient_aci`, to `text`;
+    /// the time the edit was sent at.
     pub(super) fn edit(
         &self,
         recipient_aci: &str,
         target: u64,
         text: &str,
-    ) -> Result<(), SignalmeowError> {
+    ) -> Result<u64, SignalmeowError> {
         self.daemon_ask(Command::Edit {
             to: recipient_aci,
             target,
             text,
-        })
-        .map(drop)
+        })?
+        .ok_or_else(|| SignalmeowError::Serve("the answer to an edit has no time".to_owned()))
     }
 
     /// Sends `text` with the file at `path` (in the container: `/files/…`) to `recipient_aci`.

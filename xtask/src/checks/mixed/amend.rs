@@ -217,7 +217,7 @@ impl Peer<'_> {
         matches!(self.kind, Kind::SignalCli(_) | Kind::Signalmeow(_))
     }
 
-    fn edit(&self, to: &str, target: u64, text: &str) -> Result<(), Failure> {
+    fn edit(&self, to: &str, target: u64, text: &str) -> Result<u64, Failure> {
         match &self.kind {
             Kind::SignalCli(client) => Ok(client.edit(to, target, text)?),
             Kind::Signalmeow(client) => Ok(client.edit(to, target, text)?),
@@ -227,9 +227,9 @@ impl Peer<'_> {
         }
     }
 
-    /// Whether the client reported a reaction with `emoji` to the message sent at `target`, whose
-    /// text was one of `bodies` (what presage-cli names it by).
-    fn saw_reaction(&self, emoji: &str, target: u64, bodies: &[&str]) -> bool {
+    /// Whether the client reported a reaction with `emoji` to the message sent at one of `targets`,
+    /// whose text was one of `bodies` (what presage-cli names it by).
+    fn saw_reaction(&self, emoji: &str, targets: &[u64], bodies: &[&str]) -> bool {
         self.learned
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -242,7 +242,7 @@ impl Peer<'_> {
                     body,
                 } => {
                     got == emoji
-                        && (*at == Some(target)
+                        && (at.is_some_and(|at| targets.contains(&at))
                             || body.as_deref().is_some_and(|body| bodies.contains(&body)))
                 }
                 Amend::Edit { .. } => false,
@@ -667,6 +667,7 @@ pub(super) fn amendments(
             // At once, with a burst from every client under them: the clients react to b33p's
             // message and edit their own; b33p reacts to each client's and edits its own.
             let amid = |peer: &Peer<'_>| burst(peer.label, "b33p-amid", round, count);
+            let edits: Mutex<HashMap<&str, u64>> = Mutex::new(HashMap::new());
             thread::scope(|scope| -> Result<(), Failure> {
                 let load = scope.spawn(|| {
                     together(mix.peers, |peer| peer.send_many(mix.primary_aci, &amid(peer)))
@@ -679,7 +680,11 @@ pub(super) fn amendments(
                         // b33p's account is the author: b33p is the primary's linked device.
                         peer.react(mix.primary_aci, mix.primary_aci, mine[peer.label], emoji)?;
                         if peer.can_edit() {
-                            peer.edit(mix.primary_aci, theirs[peer.label], &their_new(peer))?;
+                            let edit = peer.edit(mix.primary_aci, theirs[peer.label], &their_new(peer))?;
+                            edits
+                                .lock()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                                .insert(peer.label, edit);
                         }
                         Ok(())
                     })
@@ -725,17 +730,25 @@ pub(super) fn amendments(
                 kept.push(amended);
             }
             // Each client: b33p's edit of its message, on the message it names, and b33p's
-            // reaction to the client's, on the one it names.
+            // reaction to the client's, on the one it names. A reaction names the latest edit
+            // b33p had of the message (as Signal-Desktop's `getMessageSentTimestamp` does), and
+            // the client's edit was on its way meanwhile.
+            let edits = edits
+                .into_inner()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             together(mix.peers, |peer| {
                 let edited = my_new(peer);
                 let reaction_to = [their_old(peer), their_new(peer)];
+                let targets: Vec<u64> = std::iter::once(theirs[peer.label])
+                    .chain(edits.get(peer.label).copied())
+                    .collect();
                 peer.pull_until(
                     &format!("b33p's edit {edited:?} of {} and its reaction {B33P_EMOJI}", mine[peer.label]),
                     |peer| {
                         peer.saw_edit(&edited, mine[peer.label])
                             && peer.saw_reaction(
                                 B33P_EMOJI,
-                                theirs[peer.label],
+                                &targets,
                                 &[reaction_to[0].as_str(), reaction_to[1].as_str()],
                             )
                     },

@@ -571,13 +571,14 @@ for text; do signal-cli --config "$config" --log-file "$config/log.txt" -a "$num
         .map(drop)
     }
 
-    /// Changes this account's message sent at `target`, in the chat with `recipient_aci`, to `text`.
+    /// Changes this account's message sent at `target`, in the chat with `recipient_aci`, to `text`;
+    /// the time the edit was sent at.
     pub(super) fn edit(
         &self,
         recipient_aci: &str,
         target: u64,
         text: &str,
-    ) -> Result<(), SignalCliError> {
+    ) -> Result<u64, SignalCliError> {
         self.sending(&[
             recipient_aci,
             "--edit-timestamp",
@@ -585,7 +586,6 @@ for text; do signal-cli --config "$config" --log-file "$config/log.txt" -a "$num
             "-m",
             text,
         ])
-        .map(drop)
     }
 
     /// Sends `text` with the file at `path`.
