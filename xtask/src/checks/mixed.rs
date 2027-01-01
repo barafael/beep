@@ -187,6 +187,28 @@ impl Peer<'_> {
         })
     }
 
+    /// `owed` without what Flare lacks of a group's messages, and those: Flare can lose one.
+    /// Its presage (290effe47) and libsignal-service (7a7526741) acknowledge an envelope when
+    /// they read it, before upstream's presage#532, presage#537 and libsignal-service#442, and
+    /// flare-manager drops what it read when it stops receiving, as flare-box does after each
+    /// command. With pins that have those, Flare loses nothing and this leaves nothing out.
+    fn forgive_lost(&self, held: &[String], owed: Vec<String>) -> (Vec<String>, Vec<String>) {
+        if !matches!(self.kind, Kind::Flare(_)) {
+            return (owed, Vec::new());
+        }
+        owed.into_iter().partition(|text| held.contains(text))
+    }
+
+    /// Tells of the texts [`Self::forgive_lost`] left out.
+    fn say_lost(&self, lost: &[String]) {
+        for text in lost {
+            println!(
+                "  {} lost {text:?} in the group (see `forgive_lost`)",
+                self.label
+            );
+        }
+    }
+
     /// Tells of the texts [`Self::owed`] left out.
     fn say_collided(&self, collided: &[String]) {
         for text in collided {
@@ -696,9 +718,11 @@ pub(super) fn mixed(
                 together(&peers, |peer| {
                     loop {
                         peer.pull()?;
+                        let past = Instant::now() > deadline;
                         let held = peer.held_in_group(group_of(peer))?;
                         let mut missing = None;
                         let mut collided = Vec::new();
+                        let mut lost = Vec::new();
                         for sender in peers.iter().filter(|other| other.label != peer.label) {
                             let expected = burst(sender.label, "group", round, count);
                             let prefix = format!("{MARK}: r{round} {} to group ", sender.label);
@@ -708,6 +732,13 @@ pub(super) fn mixed(
                                 .cloned()
                                 .collect();
                             let (owed, lacking) = peer.owed(&got, &expected);
+                            let owed = if past {
+                                let (owed, gone) = peer.forgive_lost(&got, owed);
+                                lost.extend(gone);
+                                owed
+                            } else {
+                                owed
+                            };
                             let got: Vec<String> =
                                 got.into_iter().filter(|text| owed.contains(text)).collect();
                             collided.extend(lacking);
@@ -718,9 +749,10 @@ pub(super) fn mixed(
                         }
                         let Some((from, got, expected)) = missing else {
                             peer.say_collided(&collided);
+                            peer.say_lost(&lost);
                             return Ok(());
                         };
-                        if Instant::now() > deadline {
+                        if past {
                             return in_order_once(&got, &expected).map_err(|error| -> Failure {
                                 format!("{} from {from} in the group: {error}", peer.label).into()
                             });
@@ -756,8 +788,15 @@ pub(super) fn mixed(
                             .filter(|text| text.starts_with(&prefix))
                             .collect();
                         let (owed, collided) = peer.owed(&got, &texts);
-                        if got.len() >= owed.len() || Instant::now() > deadline {
+                        let past = Instant::now() > deadline;
+                        if got.len() >= owed.len() || past {
                             peer.say_collided(&collided);
+                            let (owed, lost) = if past {
+                                peer.forgive_lost(&got, owed)
+                            } else {
+                                (owed, Vec::new())
+                            };
+                            peer.say_lost(&lost);
                             let got: Vec<String> =
                                 got.into_iter().filter(|text| owed.contains(text)).collect();
                             return in_order_once(&got, &owed).map_err(|error| -> Failure {

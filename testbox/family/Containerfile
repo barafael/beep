@@ -27,6 +27,8 @@ ARG GURK_LSS_REV=fb92b13c82fde40ba4d10696cf79aa4f36ce25f1
 # Flare's backend 93a6331 (the revision Flare 0.22.8 pins), on presage 290effe and
 # libsignal-service 7a75267.
 ARG FLARE_BACKEND_REV=93a6331dd6a488ae9c4f1af3f08a5402d110dee6
+# Both from before presage and libsignal-service acknowledge an envelope once it is handled, so
+# Flare can lose a group message (xtask checks/mixed.rs `forgive_lost`).
 ARG FLARE_PRESAGE_REV=290effe47721332357ba5ec143e1a3630b07c3fe
 ARG FLARE_LSS_REV=7a7526741dfd9ad4c4894717f22651eb0506fb7e
 
