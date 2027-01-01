@@ -110,6 +110,9 @@ pub(super) struct FlareBox<'pod> {
     containers: &'pod Pod,
     /// What the commands that receive (`send`, `sync`) printed since [`Self::take_heard`].
     heard: std::sync::Mutex<String>,
+    /// Held while a command runs. Flare's backend stamps a send with the clock's millisecond,
+    /// so two sends at once can share one, and Signal takes them for one message.
+    running: std::sync::Mutex<()>,
 }
 
 /// What presage logs (at ERROR) of an envelope it could not open.
@@ -122,6 +125,7 @@ impl<'pod> FlareBox<'pod> {
         Self {
             containers,
             heard: std::sync::Mutex::default(),
+            running: std::sync::Mutex::default(),
         }
     }
 
@@ -138,6 +142,10 @@ impl<'pod> FlareBox<'pod> {
     fn cli(&self, arguments: &[&str]) -> Result<String, FamilyError> {
         let argv = [&["flare-box", FLARE_DB][..], arguments].concat();
         let what = format!("flare-box {}", arguments.first().copied().unwrap_or(""));
+        let running = self
+            .running
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let output = self
             .containers
             .exec_status(Service::Family, &argv)
@@ -145,6 +153,7 @@ impl<'pod> FlareBox<'pod> {
                 what: what.clone(),
                 source,
             })?;
+        drop(running);
         let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
         let stderr = String::from_utf8_lossy(&output.stderr);
         if !output.status.success() {
