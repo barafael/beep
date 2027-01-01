@@ -31,4 +31,4 @@ png = "0.18"
 libsqlite3-sys = { version = "0.36.0", git = "https://github.com/barafael/rusqlite", rev = "3475a314b4c98bcc006eb8143de5ef7bfeda8cbb" }
 
 [patch."https://github.com/whisperfish/libsignal-service-rs"]
-libsignal-service = { git = "https://github.com/barafael/libsignal-service-rs", rev = "e5e8f8646c0a3b48e9c6814fc30c1b86e8a3fac8" }
+libsignal-service = { git = "https://github.com/barafael/libsignal-service-rs", rev = "c1dd3f0671e8d13ce79fbdef424d153bf9c4e8c0" }

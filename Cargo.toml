@@ -28,13 +28,13 @@ thiserror = "2"
 # Branch slint/integration-branch of our Slint fork: upstream master plus our open pull requests
 # (and edualc's `edualc-text`); the branch's `integration.sh` lists them and rebuilds it.
 # Go back to crates.io once a release carries what b33p uses.
-slint = { git = "https://github.com/barafael/slint", rev = "6f21421ec828d38926e73825011517e5a5163e06", default-features = false }
-slint-build = { git = "https://github.com/barafael/slint", rev = "6f21421ec828d38926e73825011517e5a5163e06" }
+slint = { git = "https://github.com/barafael/slint", rev = "2f2ad631f9b609a74ee5f24c973d99fd2f4e3f04", default-features = false }
+slint-build = { git = "https://github.com/barafael/slint", rev = "2f2ad631f9b609a74ee5f24c973d99fd2f4e3f04" }
 # The internals b33p names directly. Its helper crates come with the fork.
-i-slint-core = { git = "https://github.com/barafael/slint", rev = "6f21421ec828d38926e73825011517e5a5163e06" }
-i-slint-common = { git = "https://github.com/barafael/slint", rev = "6f21421ec828d38926e73825011517e5a5163e06" }
-i-slint-backend-testing = { git = "https://github.com/barafael/slint", rev = "6f21421ec828d38926e73825011517e5a5163e06" }
-i-slint-backend-selector = { git = "https://github.com/barafael/slint", rev = "6f21421ec828d38926e73825011517e5a5163e06", default-features = false }
+i-slint-core = { git = "https://github.com/barafael/slint", rev = "2f2ad631f9b609a74ee5f24c973d99fd2f4e3f04" }
+i-slint-common = { git = "https://github.com/barafael/slint", rev = "2f2ad631f9b609a74ee5f24c973d99fd2f4e3f04" }
+i-slint-backend-testing = { git = "https://github.com/barafael/slint", rev = "2f2ad631f9b609a74ee5f24c973d99fd2f4e3f04" }
+i-slint-backend-selector = { git = "https://github.com/barafael/slint", rev = "2f2ad631f9b609a74ee5f24c973d99fd2f4e3f04", default-features = false }
 
 # Not on crates.io. Branch langis/integration of our fork: upstream main plus our open pull
 # requests, one commit per theme (2026-11-09), new code in modules of their own
@@ -146,11 +146,11 @@ libsqlite3-sys = { version = "0.36.0", git = "https://github.com/barafael/rusqli
 # fix/sent-transcript-pni-key (a transcript gave an ACI recipient's identity key as a PNI's,
 # #529). The branches before are tags integration/2026-11-28-f9690af3e,
 # integration/2026-11-30-a84a950da, integration/2026-12-02-e1f316836,
-# integration/2026-12-04-a6e744266, integration/2026-12-22-184f02881 and
-# integration/2026-12-31-8ebf13dc0.
+# integration/2026-12-04-a6e744266, integration/2026-12-22-184f02881,
+# integration/2026-12-31-8ebf13dc0 and integration/2027-01-01-e5e8f8646.
 # Drop this once they have landed and presage takes them up.
 [patch."https://github.com/whisperfish/libsignal-service-rs"]
-libsignal-service = { git = "https://github.com/barafael/libsignal-service-rs", rev = "e5e8f8646c0a3b48e9c6814fc30c1b86e8a3fac8" }
+libsignal-service = { git = "https://github.com/barafael/libsignal-service-rs", rev = "c1dd3f0671e8d13ce79fbdef424d153bf9c4e8c0" }
 
 # Debug builds (the testbox's among them) with the crypto optimized: unoptimized, decrypting a
 # large attachment took minutes, and ML-KEM can overflow the stack when
