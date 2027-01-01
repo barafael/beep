@@ -2082,7 +2082,23 @@ impl Driver {
         };
         self.fill(&field, national, agent::Echo::Digits(national.to_owned()))?;
         self.tap("Next", PATIENCE)?;
-        self.tap("OK", PATIENCE)?;
+        // The confirmation's OK, tapped again while the question stays: on a loaded host, a tap
+        // while the dialog's window is still being added reaches nothing (the accessibility
+        // service logs "wait for adding window timeout"), and the app waits for one.
+        let question = || vec![agent::Wanted::label("Is the phone number below correct?")];
+        for attempt in 1..=3 {
+            self.tap("OK", PATIENCE)?;
+            match self.agent.act(agent::Call::WaitGone {
+                wanted: question(),
+                timeout_ms: timeout_ms(PATIENCE),
+            }) {
+                Ok(()) => break,
+                Err(error) if attempt < 3 => {
+                    eprintln!("android: the number's confirmation stayed after OK ({error}); again")
+                }
+                Err(error) => return Err(error.into()),
+            }
+        }
         let code = self.first_shown(
             vec![
                 agent::Wanted::label("Verification code"),
