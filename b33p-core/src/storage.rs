@@ -979,23 +979,23 @@ fn pinned_conversation(
     }
 }
 
-/// The PNI of a `ContactRecord` without an ACI, if any.
+/// The PNI of a `ContactRecord` without an ACI, if any. The record gives it as a bare UUID
+/// (StorageService.proto `pniBinary`), which a service ID without its prefix reads as an ACI.
 fn contact_pni(contact: &presage::proto::ContactRecord) -> Option<ServiceId> {
     use presage::libsignal_service::{prelude::Uuid, protocol::Pni};
-    ServiceId::parse_from_service_id_string(&contact.pni)
-        .or_else(|| {
-            contact
-                .pni
-                .parse::<Uuid>()
-                .ok()
-                .map(|uuid| ServiceId::Pni(Pni::from(uuid)))
-        })
-        .or_else(|| ServiceId::parse_from_service_id_binary(&contact.pni_binary))
+    let prefixed = |id: Option<ServiceId>| id.filter(|id| matches!(id, ServiceId::Pni(_)));
+    contact
+        .pni
+        .parse::<Uuid>()
+        .ok()
         .or_else(|| {
             <[u8; 16]>::try_from(contact.pni_binary.as_slice())
                 .ok()
-                .map(|bytes| ServiceId::Pni(Pni::from(Uuid::from_bytes(bytes))))
+                .map(Uuid::from_bytes)
         })
+        .map(|uuid| ServiceId::Pni(Pni::from(uuid)))
+        .or_else(|| prefixed(ServiceId::parse_from_service_id_string(&contact.pni)))
+        .or_else(|| prefixed(ServiceId::parse_from_service_id_binary(&contact.pni_binary)))
 }
 
 fn contact_record_conversation(contact: &presage::proto::ContactRecord) -> Option<ConversationId> {
@@ -1351,6 +1351,35 @@ mod tests {
         assert!(!unplaced.covers(4, &more), "b33p changed more since");
         unplaced.forget();
         assert!(!unplaced.covers(4, &plan));
+    }
+
+    /// A record with only a PNI names that PNI's chat, not the chat of an ACI with the same UUID:
+    /// Signal-Android keeps such a record next to the contact's own, and its settings would
+    /// otherwise stand in for the contact's.
+    #[test]
+    fn a_pni_record_names_the_pni() {
+        use presage::libsignal_service::{prelude::Uuid, protocol::Aci};
+        use presage::proto::ContactRecord;
+        let uuid = Uuid::from_u128(0x69f3_5f55);
+        let aci = ContactRecord {
+            aci_binary: uuid.as_bytes().to_vec(),
+            ..ContactRecord::default()
+        };
+        let pni = ContactRecord {
+            pni_binary: uuid.as_bytes().to_vec(),
+            ..ContactRecord::default()
+        };
+        let pni_string = ContactRecord {
+            pni: uuid.to_string(),
+            ..ContactRecord::default()
+        };
+        let aci_chat =
+            ConversationId::contact(&ServiceId::from(Aci::from(uuid)).service_id_string());
+        assert_eq!(contact_record_conversation(&aci), Some(aci_chat.clone()));
+        for record in [pni, pni_string] {
+            assert!(matches!(contact_pni(&record), Some(ServiceId::Pni(_))));
+            assert_ne!(contact_record_conversation(&record), Some(aci_chat.clone()));
+        }
     }
 
     /// As Signal-Desktop titles a chat: the nickname, the address book's name, the profile's,
